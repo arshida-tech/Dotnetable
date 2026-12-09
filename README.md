@@ -5,9 +5,9 @@ Database-agnostic, cross-platform, and fully extendable — Dotnetable gives you
 
 [![.NET](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE.txt)
-[![Repo](https://img.shields.io/badge/GitHub-Ayrinsoft%2FDotnetable-181717?logo=github)](https://github.com/Ayrinsoft/Dotnetable)
+[![Repo](https://img.shields.io/badge/GitHub-arshida-tech%2FDotnetable-181717?logo=github)](https://github.com/arshida-tech/Dotnetable)
 
-🔗 **Repository:** [github.com/Ayrinsoft/Dotnetable](https://github.com/Ayrinsoft/Dotnetable)
+🔗 **Repository:** [github.com/arshida-tech/Dotnetable](https://github.com/arshida-tech/Dotnetable)
 
 ---
 
@@ -100,7 +100,7 @@ Dotnetable/
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/Ayrinsoft/Dotnetable.git
+git clone https://github.com/arshida-tech/Dotnetable.git
 cd Dotnetable
 
 # 2. Restore all dependencies
@@ -199,7 +199,7 @@ The GPL is **copyleft**. If you distribute a modified version, or a larger progr
 
 **Plugins.** You can write plugins for Dotnetable in the same way plugins are written for WordPress: separate features that build on this program. A plugin that is based on Dotnetable, or that is combined with it into one program, must be released under the GPL as well, with its source available. It may not be proprietary, and it may not be used to distribute a closed-source copy of Dotnetable.
 
-**Every version.** This applies to every version published by Ayrinsoft, including earlier releases and older branches that were previously offered under the MIT License. Those versions are now offered under GPLv3. A copy someone already received under MIT keeps the MIT permission that came with that copy. New distribution of any version is under the GPL.
+**Every version.** This applies to every version published by Arshida, including earlier releases and older branches that were previously offered under the MIT License. Those versions are now offered under GPLv3. A copy someone already received under MIT keeps the MIT permission that came with that copy. New distribution of any version is under the GPL.
 
 That permission covers *using the code*, not *write access to this repository*:
 
@@ -296,7 +296,7 @@ Dotnetable/
 
 ```bash
 # ۱. کلون کردن مخزن
-git clone https://github.com/Ayrinsoft/Dotnetable.git
+git clone https://github.com/arshida-tech/Dotnetable.git
 cd Dotnetable
 
 # ۲. بازیابی وابستگی‌ها
@@ -395,7 +395,7 @@ dotnet run --project src/Dotnetable.Docs
 
 **پلاگین.** می‌توان برای Dotnetable پلاگین نوشت، همان‌طور که برای وردپرس پلاگین نوشته می‌شود: قابلیت‌هایی جدا که روی این برنامه سوار می‌شوند. پلاگینی که بر پایهٔ Dotnetable باشد، یا همراه با آن در یک برنامه ترکیب شود، باید تحت همین GPL منتشر شود و کد منبعش در دسترس بماند. پلاگین اختصاصی مجاز نیست و نمی‌توان با آن یک نسخهٔ بسته‌منبع از Dotnetable توزیع کرد.
 
-**همهٔ نسخه‌ها.** این قاعده شامل همهٔ نسخه‌هایی است که Ayrinsoft منتشر کرده، از جمله انتشارهای قبلی و شاخه‌های قدیمی‌تر که قبلاً تحت لایسنس MIT عرضه شده بودند. آن نسخه‌ها هم اکنون تحت GPLv3 عرضه می‌شوند. نسخه‌ای که کسی قبلاً تحت MIT دریافت کرده، اجازهٔ همان نسخهٔ MIT را برای همان کپی حفظ می‌کند. هر توزیع تازه از هر نسخه‌ای تحت GPL است.
+**همهٔ نسخه‌ها.** این قاعده شامل همهٔ نسخه‌هایی است که Arshida منتشر کرده، از جمله انتشارهای قبلی و شاخه‌های قدیمی‌تر که قبلاً تحت لایسنس MIT عرضه شده بودند. آن نسخه‌ها هم اکنون تحت GPLv3 عرضه می‌شوند. نسخه‌ای که کسی قبلاً تحت MIT دریافت کرده، اجازهٔ همان نسخهٔ MIT را برای همان کپی حفظ می‌کند. هر توزیع تازه از هر نسخه‌ای تحت GPL است.
 
 این اجازه مربوط به **استفاده از کد** است، نه **دسترسی نوشتن به این مخزن**:
 

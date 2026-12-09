@@ -157,7 +157,8 @@
 
         if (AdminPolicies.Allows(user, RoleKeys.CommentsModerate))
         {
-            var pendingComments = await CommentService.CountPendingAsync(_isMaster || _websiteId <= 0 ? null : _websiteId);
+            // Same scope as the dashboard: another site's pending comments are not a task here.
+            var pendingComments = await CommentService.CountPendingAsync(_websiteId > 0 ? _websiteId : null);
             if (pendingComments > 0)
                 _openTasks = _openTasks.Append(new AdminOpenTask("comments.pending", pendingComments, "/content/comments")).ToList();
         }

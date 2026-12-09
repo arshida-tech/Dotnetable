@@ -1044,8 +1044,8 @@ window.DOCS_ADMIN = {
               fa: "دسترسی‌ها: `comments.view` (دیدن لیست)، `comments.moderate` (تأیید/رد/پاسخ)، `comments.delete`. این‌ها از کلیدهای `moderation.*` نظرات محصول جدا هستند — در ویرایش سطح دسترسی زیر گروه **Comments (Posts & Pages)** بدهید.",
             },
             {
-              en: "Pending comments also show up in the dashboard's **Needs action** panel for anyone with `comments.moderate`.",
-              fa: "نظرات در انتظار برای هر کسی که `comments.moderate` دارد در پنل **Needs action** داشبورد هم نمایش داده می‌شوند.",
+              en: "Pending comments also show up in the dashboard's **Needs action** panel for anyone with `comments.moderate`. The count is only the website you are logged into. Website 1 can still switch the site on this page and see another site's list; that does not add the other site's unseen comments to the dashboard.",
+              fa: "نظرات در انتظار برای هر کسی که `comments.moderate` دارد در پنل **Needs action** داشبورد هم نمایش داده می‌شوند. شمارش فقط سایت همین ورود است. وب‌سایت ۱ همچنان می‌تواند در همین صفحه سایت را عوض کند و لیست سایت دیگر را ببیند؛ نظرات دیده‌نشدهٔ آن سایت به داشبورد اضافه نمی‌شود.",
             },
             {
               en: "The commenter's email and IP are only visible here, never on the public site.",
