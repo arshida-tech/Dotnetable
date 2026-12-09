@@ -191,6 +191,7 @@ public class PartnerSaleTests : IDisposable
             Kind = "course",
             Title = "دوره",
             Amount = 30,
+            Tax = 0,
             Payload = payload.RootElement.Clone(),
         });
         recorded.Success.Should().BeTrue(recorded.Error);

@@ -4984,6 +4984,21 @@ namespace Dotnetable.Migrations.PostgreSql.Migrations
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("datetime");
 
+                    b.Property<string>("PartnerKey")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("PartnerKind")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("PartnerPayload")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PartnerReference")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.Property<byte>("PreparationStatus")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("smallint")
@@ -5052,6 +5067,8 @@ namespace Dotnetable.Migrations.PostgreSql.Migrations
                     b.HasIndex(new[] { "CreatedByMemberID" }, "IX_Orders_CreatedByMemberID");
 
                     b.HasIndex(new[] { "CurrencyCode" }, "IX_Orders_CurrencyCode");
+
+                    b.HasIndex(new[] { "WebsiteID", "PartnerKey", "PartnerReference" }, "IX_Orders_PartnerReference");
 
                     b.HasIndex(new[] { "ShippingMethodID" }, "IX_Orders_ShippingMethodID");
 

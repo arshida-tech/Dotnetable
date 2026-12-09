@@ -4801,6 +4801,21 @@ namespace Dotnetable.Migrations.MySql.Migrations
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("datetime");
 
+                    b.Property<string>("PartnerKey")
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<string>("PartnerKind")
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<string>("PartnerPayload")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("PartnerReference")
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)");
+
                     b.Property<byte>("PreparationStatus")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint unsigned")
@@ -4869,6 +4884,8 @@ namespace Dotnetable.Migrations.MySql.Migrations
                     b.HasIndex(new[] { "CreatedByMemberID" }, "IX_Orders_CreatedByMemberID");
 
                     b.HasIndex(new[] { "CurrencyCode" }, "IX_Orders_CurrencyCode");
+
+                    b.HasIndex(new[] { "WebsiteID", "PartnerKey", "PartnerReference" }, "IX_Orders_PartnerReference");
 
                     b.HasIndex(new[] { "ShippingMethodID" }, "IX_Orders_ShippingMethodID");
 
