@@ -207,8 +207,6 @@ That permission covers *using the code*, not *write access to this repository*:
 - ❌ Only the project owner and their collaborator can push to this repository or merge changes into it.
 - Pull requests from other accounts may be closed without merging — this is a personal/team project, not a community-governed one.
 
-> Repository write access is a GitHub permission setting, not something the license or this README can enforce on its own — see the note at the end of this document for the GitHub settings that back this up.
-
 ---
 ---
 
@@ -403,10 +401,4 @@ dotnet run --project src/Dotnetable.Docs
 - ❌ فقط مالک پروژه و همکارش می‌توانند روی این مخزن پوش بزنند یا تغییری را در آن مرج کنند.
 - Pull Request از حساب‌های دیگر ممکن است بدون مرج شدن بسته شود — این یک پروژه شخصی/تیمی است، نه پروژه‌ای با مدیریت جمعی (community-governed).
 
-> دسترسی نوشتن به مخزن یک تنظیم سطح گیت‌هاب است، نه چیزی که لایسنس یا این فایل readme به‌تنهایی بتواند اعمال کند — برای تنظیمات لازم در گیت‌هاب به یادداشت انتهای همین فایل مراجعه کنید.
-
 </div>
-
----
-
-<sub>GitHub access note / یادداشت دسترسی گیت‌هاب: repository **Settings → Collaborators and teams** should list only the owner and the one collaborator with write access, with no other outside collaborators or teams attached; if the default branch is protected, its branch-protection rule's "restrict who can push" list should match the same two accounts. این تنظیم را در **Settings → Collaborators and teams** انجام دهید و اگر روی شاخه اصلی قانون محافظتی (branch protection) دارید، فهرست "restrict who can push" آن را هم با همین دو حساب هماهنگ کنید.</sub>
