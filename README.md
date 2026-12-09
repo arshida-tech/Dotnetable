@@ -1,9 +1,9 @@
 # 🌐 Dotnetable
 
-**A lightweight, modular, open-source admin panel & CMS backend built with .NET 10.**
+**A lightweight, modular, open-source admin panel & CMS backend built with .NET 11.**
 Database-agnostic, cross-platform, and fully extendable — Dotnetable gives you complete control over your backend with maximum flexibility.
 
-[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-11.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
 [![License: GPL v3](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE.txt)
 [![Repo](https://img.shields.io/badge/GitHub-Ayrinsoft%2FDotnetable-181717?logo=github)](https://github.com/Ayrinsoft/Dotnetable)
 
@@ -37,7 +37,7 @@ Database-agnostic, cross-platform, and fully extendable — Dotnetable gives you
 
 ### Overview
 
-**Dotnetable** is a minimal yet powerful **Admin Panel & CMS backend** written in **C# (.NET 10)**. It runs seamlessly on **Linux**, **Windows**, or inside **Docker containers**.
+**Dotnetable** is a minimal yet powerful **Admin Panel & CMS backend** written in **C# (.NET 11)**. It runs seamlessly on **Linux**, **Windows**, or inside **Docker containers**.
 
 On first launch it walks you through a guided setup that creates the database schema and seeds initial data. You get a full-featured **admin dashboard** for managing content, users, and orders, while all data is exposed through a **RESTful API** that any frontend (React, Blazor, Vue, Angular, mobile, etc.) can consume.
 
@@ -57,15 +57,15 @@ On first launch it walks you through a guided setup that creates the database sc
 
 ### Tech Stack
 
-- .NET 10 / C#
+- .NET 11 / C#
 - ASP.NET Core Web API
-- Entity Framework Core 10
+- Entity Framework Core 11
 - Blazor Server (Admin panel)
 - React + TypeScript (sample frontend)
 - JWT Authentication
 - Docker
 
-> All NuGet/npm dependencies are kept on their **latest stable versions**. Run `dotnet list package --outdated` (and `npm outdated` inside `src/dotnetable-react`) periodically to check for updates.
+> All NuGet/npm dependencies are kept on their **latest stable versions**. The MySQL provider is `MySql.EntityFrameworkCore` 11.0.0-preview, because that is the EF Core 11 build; the stable line is still EF Core 10. Run `dotnet list package --outdated` (and `npm outdated` inside `src/dotnetable-react`) periodically to check for updates.
 
 ### Project Structure
 
@@ -91,7 +91,7 @@ Dotnetable/
 
 ### Prerequisites
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
 - One of: SQL Server, PostgreSQL, MySQL, MariaDB, or SQLite (a local/dev instance is enough to get started; SQLite is a single file)
 - (Optional) [Docker](https://www.docker.com/) if you prefer running in a container
 - (Optional) Node.js 18+ if you want to run the `dotnetable-react` sample frontend
@@ -233,7 +233,7 @@ That permission covers *using the code*, not *write access to this repository*:
 
 ### معرفی
 
-**Dotnetable** یک **پنل مدیریت و بک‌اند CMS** سبک اما قدرتمند است که با **زبان سی‌شارپ (.NET 10)** نوشته شده. این پروژه به‌صورت کامل **چندسکویی** است و روی **لینوکس**، **ویندوز** یا داخل **کانتینر داکر** بدون مشکل اجرا می‌شود.
+**Dotnetable** یک **پنل مدیریت و بک‌اند CMS** سبک اما قدرتمند است که با **زبان سی‌شارپ (.NET 11)** نوشته شده. این پروژه به‌صورت کامل **چندسکویی** است و روی **لینوکس**، **ویندوز** یا داخل **کانتینر داکر** بدون مشکل اجرا می‌شود.
 
 در اولین اجرا، برنامه شما را در یک فرایند راه‌اندازی گام‌به‌گام همراهی می‌کند: ساخت شمای پایگاه داده و درج داده‌های اولیه به‌صورت خودکار انجام می‌شود. در نتیجه یک **داشبورد مدیریتی کامل** برای مدیریت محتوا، کاربران و سفارش‌ها در اختیار دارید، در حالی که تمام داده‌ها از طریق یک **API مبتنی بر REST** در دسترس هر فرانت‌اندی (React، Blazor، Vue، Angular، موبایل و ...) قرار می‌گیرد.
 
@@ -253,15 +253,15 @@ That permission covers *using the code*, not *write access to this repository*:
 
 ### پشته فناوری
 
-- ‎.NET 10 / #C
+- ‎.NET 11 / #C
 - ASP.NET Core Web API
-- Entity Framework Core 10
+- Entity Framework Core 11
 - Blazor Server (پنل مدیریت)
 - React + TypeScript (نمونه فرانت‌اند)
 - احراز هویت JWT
 - داکر
 
-> تمام وابستگی‌های NuGet/npm روی **آخرین نسخه پایدار** نگه داشته می‌شوند. برای بررسی به‌روزرسانی‌ها به‌صورت دوره‌ای دستور `dotnet list package --outdated` (و `npm outdated` داخل مسیر `src/dotnetable-react`) را اجرا کنید.
+> تمام وابستگی‌های NuGet/npm روی **آخرین نسخه پایدار** نگه داشته می‌شوند. فراهم‌کننده MySQL روی `MySql.EntityFrameworkCore` نسخه 11.0.0-preview است، چون ساخت EF Core 11 همین است و خط پایدار هنوز EF Core 10 است. برای بررسی به‌روزرسانی‌ها به‌صورت دوره‌ای دستور `dotnet list package --outdated` (و `npm outdated` داخل مسیر `src/dotnetable-react`) را اجرا کنید.
 
 ### ساختار پروژه
 
@@ -287,7 +287,7 @@ Dotnetable/
 
 ### پیش‌نیازها
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
 - یکی از: SQL Server، PostgreSQL، MySQL، MariaDB یا SQLite (یک نمونه لوکال/توسعه کافی است؛ SQLite یک فایل است)
 - (اختیاری) [داکر](https://www.docker.com/) در صورت تمایل به اجرا داخل کانتینر
 - (اختیاری) Node.js نسخه ۱۸ به بالا برای اجرای نمونه فرانت‌اند `dotnetable-react`
