@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using Dotnetable.Application.DTOs;
 using Dotnetable.Application.Email;
 using Dotnetable.Application.Financial;
@@ -1476,15 +1478,15 @@ public class OrderService : IOrderService
         });
     }
 
-    public async Task<CheckoutResult> RecordTravelAsync(int websiteId, int clientId, TravelOrderWrite write, CancellationToken ct = default)
+    public async Task<CheckoutResult> RecordPartnerSaleAsync(int websiteId, int clientId, PartnerSaleWrite write, CancellationToken ct = default)
     {
         await using var _lease = await DbLease.OpenAsync(_contextFactory, ct);
-        var _context = _lease.Context;
+        return await RecordPartnerSaleCore(_lease.Context, websiteId, clientId, write, ct);
+    }
 
-        if (websiteId <= 0 || clientId <= 0)
-            return new CheckoutResult(false, "Customer is required.", null, null);
-
-        var kind = (write.Kind ?? "").Trim().ToLowerInvariant();
+    public async Task<CheckoutResult> RecordTravelAsync(int websiteId, int clientId, TravelOrderWrite write, CancellationToken ct = default)
+    {
+        var kind = PartnerToken(write.Kind);
         var foreign = string.Equals(write.Scope?.Trim(), "foreign", StringComparison.OrdinalIgnoreCase);
         var (sku, titleFallback) = kind switch
         {
@@ -1496,14 +1498,112 @@ public class OrderService : IOrderService
             return new CheckoutResult(false, "Kind must be flight or hotel.", null, null);
 
         var title = (write.Title ?? "").Trim();
+        await using var _lease = await DbLease.OpenAsync(_contextFactory, ct);
+        return await RecordPartnerSaleCore(_lease.Context, websiteId, clientId, new PartnerSaleWrite
+        {
+            Partner = "travel",
+            Kind = kind,
+            Scope = foreign ? "foreign" : "domestic",
+            Sku = sku,
+            Title = title.Length < 2 ? titleFallback : title,
+            Description = write.Description,
+            Amount = write.Amount,
+            Cost = write.Cost,
+            Tax = write.Tax,
+            Quantity = 1,
+            CurrencyCode = write.CurrencyCode,
+            Reference = write.Reference,
+            NationalId = write.NationalId,
+            Note = write.Note,
+        }, ct);
+    }
+
+    public async Task<CheckoutResult> UpdatePartnerSaleAsync(
+        int websiteId, int clientId, int orderId, PartnerSaleUpdate write, CancellationToken ct = default)
+    {
+        await using var _lease = await DbLease.OpenAsync(_contextFactory, ct);
+        var _context = _lease.Context;
+
+        var order = await _context.Orders
+            .Include(o => o.OrderItems)
+            .FirstOrDefaultAsync(o => o.OrderID == orderId && o.WebsiteID == websiteId && o.WebsiteClientID == clientId, ct);
+        if (order is null)
+            return new CheckoutResult(false, "Order not found.", null, null);
+        if (string.IsNullOrWhiteSpace(order.PartnerKey))
+            return new CheckoutResult(false, "This order was not recorded by a connected system.", null, null);
+
+        if (write.Reference is not null)
+            order.PartnerReference = Clip(write.Reference, 80);
+        if (write.Note is not null)
+            order.Note = Clip(write.Note, 1000);
+        if (write.Description is not null && order.OrderItems.Count == 1)
+            order.OrderItems.First().LineDescription = Clip(write.Description, 1000);
+
+        if (write.Payload.ValueKind == JsonValueKind.Null)
+            order.PartnerPayload = null;
+        else if (write.Payload.ValueKind != JsonValueKind.Undefined)
+        {
+            var payload = ReadPayload(write.Payload, out var payloadError);
+            if (payloadError is not null)
+                return new CheckoutResult(false, payloadError, null, null);
+            order.PartnerPayload = payload;
+        }
+
+        await _context.SaveChangesAsync(ct);
+        return new CheckoutResult(true, null, order.OrderID, order.OrderNumber);
+    }
+
+    public async Task<Order?> GetByPartnerReferenceAsync(
+        int websiteId, int clientId, string partner, string reference, CancellationToken ct = default)
+    {
+        var key = PartnerToken(partner);
+        var code = Clip(reference, 80);
+        if (key is null || code is null)
+            return null;
+
+        await using var _lease = await DbLease.OpenAsync(_contextFactory, ct);
+        var id = await _lease.Context.Orders.AsNoTracking()
+            .Where(o => o.WebsiteID == websiteId && o.WebsiteClientID == clientId && o.PartnerKey == key && o.PartnerReference == code)
+            .OrderByDescending(o => o.OrderID)
+            .Select(o => (int?)o.OrderID)
+            .FirstOrDefaultAsync(ct);
+        return id is null ? null : await GetByIdAsync(id.Value, clientId, ct);
+    }
+
+    private async Task<CheckoutResult> RecordPartnerSaleCore(
+        AppDbContext _context, int websiteId, int clientId, PartnerSaleWrite write, CancellationToken ct)
+    {
+        if (websiteId <= 0 || clientId <= 0)
+            return new CheckoutResult(false, "Customer is required.", null, null);
+
+        var partner = PartnerToken(write.Partner);
+        var kind = PartnerToken(write.Kind);
+        if (partner is null || kind is null)
+            return new CheckoutResult(false, "Partner and kind must be 2 to 40 letters, digits, hyphens, or underscores.", null, null);
+        var scope = string.IsNullOrWhiteSpace(write.Scope) ? null : PartnerToken(write.Scope);
+        if (!string.IsNullOrWhiteSpace(write.Scope) && scope is null)
+            return new CheckoutResult(false, "Scope must be 2 to 40 letters, digits, hyphens, or underscores.", null, null);
+
+        var sku = string.IsNullOrWhiteSpace(write.Sku) ? ServiceSku(partner, kind, scope) : PartnerSku(write.Sku);
+        if (sku is null)
+            return new CheckoutResult(false, "Sku must be 2 to 40 letters, digits, hyphens, underscores, or dots.", null, null);
+
+        var title = (write.Title ?? "").Trim();
         if (title.Length < 2)
-            title = titleFallback;
+            title = kind;
         if (title.Length > 300)
             title = title[..300];
+        var quantity = write.Quantity ?? 1;
+        if (quantity is < 1 or > 9999)
+            return new CheckoutResult(false, "Quantity must be from 1 to 9999.", null, null);
         if (write.Amount < 0)
             return new CheckoutResult(false, "Amount must be zero or more.", null, null);
         if (write.Cost is < 0 || write.Tax is < 0)
             return new CheckoutResult(false, "Cost and tax must be zero or more.", null, null);
+
+        var payload = ReadPayload(write.Payload, out var payloadError);
+        if (payloadError is not null)
+            return new CheckoutResult(false, payloadError, null, null);
 
         var nationalId = NationalIdOrNull(write.NationalId);
         if (!string.IsNullOrWhiteSpace(write.NationalId) && nationalId is null)
@@ -1527,20 +1627,23 @@ public class OrderService : IOrderService
         decimal ToUsd(decimal local) => Math.Round(local / rate, 4, MidpointRounding.AwayFromZero);
 
         var amount = write.Amount;
+        var lineTotal = amount * quantity;
         var cost = write.Cost ?? amount;
         decimal tax;
         string? breakdown;
         if (write.Tax is decimal given)
         {
-            tax = Math.Min(given, amount);
-            breakdown = tax > 0 ? "{\"source\":\"travel\",\"amount\":" + tax.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}" : null;
+            tax = Math.Min(given, lineTotal);
+            breakdown = tax > 0
+                ? "{\"source\":\"partner\",\"partner\":\"" + partner + "\",\"amount\":" + tax.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}"
+                : null;
         }
         else
         {
-            var computed = await _tax.ComputeTaxDetailedAsync(websiteId, null, null, ToUsd(amount), 0, ct);
+            var computed = await _tax.ComputeTaxDetailedAsync(websiteId, null, null, ToUsd(lineTotal), 0, ct);
             tax = Math.Round(computed.TaxAmount * rate, 4, MidpointRounding.AwayFromZero);
-            if (tax > amount)
-                tax = amount;
+            if (tax > lineTotal)
+                tax = lineTotal;
             breakdown = computed.BreakdownJson;
         }
 
@@ -1553,8 +1656,9 @@ public class OrderService : IOrderService
         if (description.Length > 1000)
             description = description[..1000];
 
-        var note = TravelNote(write, currency);
-        var amountUsd = ToUsd(amount);
+        var reference = Clip(write.Reference, 80);
+        var note = PartnerNote(partner, reference, write.CurrencyCode, write.Note, currency);
+        var lineUsd = ToUsd(lineTotal);
 
         var strategy = _context.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
@@ -1564,7 +1668,7 @@ public class OrderService : IOrderService
                 : null;
             using var ambient = AmbientDbContext.Use(_context);
 
-            var variant = await EnsureTravelVariantAsync(_context, websiteId, sku, titleFallback, ct);
+            var variant = await EnsureServiceVariantAsync(_context, websiteId, sku, title, ct);
             var order = new Order
             {
                 WebsiteID = websiteId,
@@ -1573,15 +1677,19 @@ public class OrderService : IOrderService
                 Status = (byte)OrderStatus.PendingPayment,
                 CurrencyCode = currency,
                 ExchangeRateToUsd = rate,
-                SubTotal = amount,
+                SubTotal = lineTotal,
                 DiscountTotal = 0,
                 ShippingTotal = 0,
                 TaxTotal = tax,
                 PricesIncludeTax = true,
                 TaxBreakdownJson = breakdown,
-                GrandTotal = amount,
-                GrandTotalUsd = amountUsd,
+                GrandTotal = lineTotal,
+                GrandTotalUsd = lineUsd,
                 Note = note,
+                PartnerKey = partner,
+                PartnerKind = kind,
+                PartnerReference = reference,
+                PartnerPayload = payload,
                 SalesChannel = (byte)OrderSalesChannel.Online,
                 ReportToTax = true,
                 MarkupTotal = 0,
@@ -1601,23 +1709,23 @@ public class OrderService : IOrderService
                 TitleSnapshot = title,
                 LineDescription = description.Length == 0 ? null : description,
                 SkuSnapshot = sku,
-                Quantity = 1,
+                Quantity = quantity,
                 UnitPrice = amount,
-                UnitPriceUsd = amountUsd,
+                UnitPriceUsd = ToUsd(amount),
                 UnitCostUsd = ToUsd(cost),
                 UnitCost = cost,
                 CatalogUnitPrice = amount,
                 UnitMarkup = 0,
                 DiscountAmount = 0,
                 TaxAmount = tax,
-                TotalPrice = amount,
+                TotalPrice = lineTotal,
             });
             _context.OrderStatusHistories.Add(new OrderStatusHistory
             {
                 OrderID = order.OrderID,
                 FromStatus = null,
                 ToStatus = (byte)OrderStatus.PendingPayment,
-                Note = "ثبت از سایت عمومی. بلیت یا واچر صادر نشده است.",
+                Note = "ثبت از سیستم متصل. تحویل در آن سیستم انجام نشده است.",
                 CreatedByMemberID = null,
                 CreatedAt = DateTime.UtcNow,
             });
@@ -1631,22 +1739,22 @@ public class OrderService : IOrderService
                 await _notifications.NotifySiteAdminsAsync(
                     websiteId,
                     AdminNotificationType.NewOrder,
-                    "Travel order",
-                    $"Order #{order.OrderNumber} recorded from the public site — {order.GrandTotal:0.##} {order.CurrencyCode}.",
+                    "Connected sale",
+                    $"Order #{order.OrderNumber} recorded by {partner} — {order.GrandTotal:0.##} {order.CurrencyCode}.",
                     $"/orders/{order.OrderID}",
                     order.OrderID,
                     ct);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Travel order {OrderNumber} was saved but the admin notice failed.", order.OrderNumber);
+                _logger.LogWarning(ex, "Partner sale {OrderNumber} was saved but the admin notice failed.", order.OrderNumber);
             }
 
             return new CheckoutResult(true, null, order.OrderID, order.OrderNumber);
         });
     }
 
-    private static async Task<ProductVariant?> EnsureTravelVariantAsync(
+    private static async Task<ProductVariant?> EnsureServiceVariantAsync(
         AppDbContext context, int websiteId, string sku, string title, CancellationToken ct)
     {
         var existing = await context.ProductVariants
@@ -1667,7 +1775,7 @@ public class OrderService : IOrderService
                 WebsiteID = websiteId,
                 Slug = slug,
                 Title = title,
-                ShortDescription = "خدمت سفر برای فاکتور. در فروشگاه نمایش داده نمی‌شود.",
+                ShortDescription = "خدمت ثبت‌شده برای فاکتور. در فروشگاه نمایش داده نمی‌شود.",
                 ProductType = (byte)ProductType.DigitalService,
                 RequiresShipping = false,
                 IsCatalogOnly = true,
@@ -1698,30 +1806,88 @@ public class OrderService : IOrderService
         return variant;
     }
 
-    private static string TravelNote(TravelOrderWrite write, string currency)
+    private static string PartnerNote(string partner, string? reference, string? askedCurrency, string? extraNote, string currency)
     {
-        var parts = new List<string> { "خرید از سایت عمومی. بلیت یا واچر صادر نشده است." };
-        if (!string.IsNullOrWhiteSpace(write.Reference))
-        {
-            var reference = write.Reference.Trim();
-            if (reference.Length > 80)
-                reference = reference[..80];
+        var parts = new List<string> { "خرید از سیستم متصل (" + partner + "). تحویل در آن سیستم انجام نشده است." };
+        if (!string.IsNullOrWhiteSpace(reference))
             parts.Add("مرجع: " + reference);
-        }
 
-        var asked = (write.CurrencyCode ?? "").Trim();
+        var asked = (askedCurrency ?? "").Trim();
         if (asked.Length > 0 && !asked.Equals(currency, StringComparison.OrdinalIgnoreCase))
             parts.Add("واحد فروش: " + asked);
-        if (!string.IsNullOrWhiteSpace(write.Note))
+        if (!string.IsNullOrWhiteSpace(extraNote))
         {
-            var extra = write.Note.Trim();
+            var extra = extraNote.Trim();
             if (extra.Length > 300)
                 extra = extra[..300];
             parts.Add(extra);
         }
 
         var note = string.Join(" ", parts);
-        return note.Length <= 500 ? note : note[..500];
+        return note.Length <= 1000 ? note : note[..1000];
+    }
+
+    private static string? PartnerToken(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        var buffer = new StringBuilder(value.Length);
+        foreach (var ch in value.Trim())
+        {
+            if (ch is >= 'A' and <= 'Z')
+                buffer.Append(char.ToLowerInvariant(ch));
+            else if (ch is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-' or '_')
+                buffer.Append(ch);
+            else
+                return null;
+        }
+
+        var text = buffer.ToString();
+        return text.Length is < 2 or > 40 ? null : text;
+    }
+
+    private static string? PartnerSku(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        var text = value.Trim().ToUpperInvariant();
+        if (text.Length is < 2 or > 40)
+            return null;
+        foreach (var ch in text)
+        {
+            if (ch is not ((>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-' or '_' or '.'))
+                return null;
+        }
+
+        return text;
+    }
+
+    private static string ServiceSku(string partner, string kind, string? scope)
+    {
+        var sku = scope is null ? $"SVC-{partner}-{kind}" : $"SVC-{partner}-{kind}-{scope}";
+        sku = sku.ToUpperInvariant();
+        return sku.Length <= 40 ? sku : sku[..40];
+    }
+
+    private static string? ReadPayload(JsonElement payload, out string? error)
+    {
+        error = null;
+        if (payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+            return null;
+        if (payload.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
+        {
+            error = "Payload must be a JSON object or array.";
+            return null;
+        }
+
+        var raw = payload.GetRawText();
+        if (raw.Length > 8000)
+        {
+            error = "Payload must be 8000 characters or fewer.";
+            return null;
+        }
+
+        return raw;
     }
 
     private static void SnapshotBuyer(Order order, WebsiteClient? client)

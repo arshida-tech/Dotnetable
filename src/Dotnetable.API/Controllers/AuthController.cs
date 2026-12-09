@@ -335,8 +335,8 @@ public class AuthController : BaseController
     }
 
     /// <summary>
-    /// Creates or reuses a customer from the name, email, and mobile on a travel checkout, then
-    /// returns a session so the purchase can be stored. No captcha, password, or one-time code.
+    /// Creates or reuses a customer from the name, email, and mobile on a connected-system checkout,
+    /// then returns a session so the purchase can be stored. No captcha, password, or one-time code.
     /// A national identifier is stored when present, without a check digit.
     /// </summary>
     [HttpPost("checkout-customer")]

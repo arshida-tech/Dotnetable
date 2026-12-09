@@ -25,7 +25,7 @@ public partial class OrderItem
 
     public string TitleSnapshot { get; set; } = null!;
 
-    /// <summary>Invoice description frozen at sale time (route, date, passengers). The catalog title is not read again.</summary>
+    /// <summary>Invoice description frozen at sale time. The catalog title is not read again.</summary>
     public string? LineDescription { get; set; }
 
     public string SkuSnapshot { get; set; } = null!;

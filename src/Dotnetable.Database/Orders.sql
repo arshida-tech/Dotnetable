@@ -27,6 +27,10 @@
     [BuyerNationalId]        NVARCHAR (32)   NULL,
     [BuyerPhone]             NVARCHAR (32)   NULL,
     [BuyerEmail]             NVARCHAR (120)  NULL,
+    [PartnerKey]             NVARCHAR (40)   NULL,
+    [PartnerKind]            NVARCHAR (40)   NULL,
+    [PartnerReference]       NVARCHAR (80)   NULL,
+    [PartnerPayload]         NVARCHAR (MAX)  NULL,
     [SalesChannel]           TINYINT         DEFAULT (CONVERT([tinyint],(1))) NOT NULL,
     [ReportToTax]            BIT             DEFAULT (CONVERT([bit],(1))) NOT NULL,
     [MarkupTotal]            DECIMAL (18, 4) NOT NULL,
@@ -75,3 +79,7 @@ GO
 
 CREATE NONCLUSTERED INDEX [IX_Orders_WebsiteID]
     ON [dbo].[Orders] ([WebsiteID] ASC);
+GO
+
+CREATE NONCLUSTERED INDEX [IX_Orders_PartnerReference]
+    ON [dbo].[Orders] ([WebsiteID] ASC, [PartnerKey] ASC, [PartnerReference] ASC);

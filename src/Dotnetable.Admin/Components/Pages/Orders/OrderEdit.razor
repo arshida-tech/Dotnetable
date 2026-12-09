@@ -97,6 +97,19 @@ else
                 </MudSimpleTable>
             </MudPaper>
 
+            @if (!string.IsNullOrWhiteSpace(_order.PartnerKey))
+            {
+                <MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-3">
+                    <MudText Typo="Typo.subtitle1" Class="mb-2">@L["orders.partner", "Connected system"]</MudText>
+                    <MudText>@_order.PartnerKey · @_order.PartnerKind</MudText>
+                    @if (!string.IsNullOrWhiteSpace(_order.PartnerReference))
+                    {
+                        <MudText Typo="Typo.body2">@L["orders.partner_reference", "Their reference"]: @_order.PartnerReference</MudText>
+                    }
+                    <MudText Typo="Typo.caption" Class="d-block mt-1">@L["orders.partner_hint", "This sale was recorded by a connected system. Its own document stays on the order for that system to read back."]</MudText>
+                </MudPaper>
+            }
+
             @if (_fin is not null)
             {
                 <MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-3">

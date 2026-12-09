@@ -2652,6 +2652,10 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.BuyerNationalId).HasMaxLength(32);
             entity.Property(e => e.BuyerPhone).HasMaxLength(32);
             entity.Property(e => e.BuyerEmail).HasMaxLength(120);
+            entity.Property(e => e.PartnerKey).HasMaxLength(40);
+            entity.Property(e => e.PartnerKind).HasMaxLength(40);
+            entity.Property(e => e.PartnerReference).HasMaxLength(80);
+            entity.HasIndex(e => new { e.WebsiteID, e.PartnerKey, e.PartnerReference }, "IX_Orders_PartnerReference");
             entity.Property(e => e.OrderNumber).HasMaxLength(30);
             entity.Property(e => e.ReservationExpiresAt).HasColumnType("datetime");
             entity.Property(e => e.PaidAt).HasColumnType("datetime");

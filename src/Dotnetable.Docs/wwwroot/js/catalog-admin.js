@@ -2499,8 +2499,8 @@ window.DOCS_ADMIN = {
               fa: "روند **ثبت سفارش**: انتخاب یا ثبت مشتری → محصول کاتالوگ (**انتخاب واریانت** اگر چندتاست؛ بدون listing هم مجاز بدون موجودی) یا **آیتم آزاد** (فقط عنوان/قیمت) → قیمت دریافتی در برابر کاتالوگ (روکشی) → آدرس → ارسال → کانال → مالیات → پرداخت اختیاری (کارت‌به‌کارت + فیش، نقد، COD).",
             },
             {
-              en: "Open an order to review items (catalog / charged / markup), shipping address, totals, payments, channel, tax flag, and history. Click a catalog line title to open **product preview** (works for unpublished products; `?variantId=` highlights the ordered variant).",
-              fa: "یک سفارش را برای اقلام (کاتالوگ / دریافتی / روکشی)، آدرس ارسال، جمع‌ها، پرداخت‌ها، کانال، پرچم مالیات و تاریخچه باز کنید. روی عنوان خط کاتالوگ کلیک کنید تا **پیش‌نمایش محصول** باز شود (حتی unpublished؛ `?variantId=` واریانت سفارش را مشخص می‌کند).",
+              en: "Open an order to review items (catalog / charged / markup), shipping address, totals, payments, channel, tax flag, and history. A sale recorded by a connected system shows that system's name, kind, and reference. Its own document is not edited here. Click a catalog line title to open **product preview** (works for unpublished products; `?variantId=` highlights the ordered variant).",
+              fa: "یک سفارش را برای اقلام (کاتالوگ / دریافتی / روکشی)، آدرس ارسال، جمع‌ها، پرداخت‌ها، کانال، پرچم مالیات و تاریخچه باز کنید. فروشی که سیستم متصل ثبت کرده نام آن سیستم، نوع و مرجع را نشان می‌دهد. سند خود آن سیستم اینجا ویرایش نمی‌شود. روی عنوان خط کاتالوگ کلیک کنید تا **پیش‌نمایش محصول** باز شود (حتی unpublished؛ `?variantId=` واریانت سفارش را مشخص می‌کند).",
             },
             {
               en: "When ZarinPal, PayPal, Stripe, Saman, or DigiPay reports a fee, it is stored on the payment. A merchant-borne fee is a cost of that invoice (operating expense 5600, cash reduced by the fee). A ZarinPal fee the customer paid on top is stored and is not a cost.",

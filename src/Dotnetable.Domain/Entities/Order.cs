@@ -75,6 +75,18 @@ public partial class Order
 
     public string? BuyerEmail { get; set; }
 
+    /// <summary>Connected system that recorded this sale. Null for a storefront or admin order.</summary>
+    public string? PartnerKey { get; set; }
+
+    /// <summary>Sale kind defined by <see cref="PartnerKey"/>.</summary>
+    public string? PartnerKind { get; set; }
+
+    /// <summary>That system's own reference for this sale.</summary>
+    public string? PartnerReference { get; set; }
+
+    /// <summary>JSON object or array owned by the connected system. This store does not interpret it.</summary>
+    public string? PartnerPayload { get; set; }
+
     /// <summary>
     /// Sales origin channel (storefront, Instagram, WhatsApp, …). See <c>OrderSalesChannel</c>.
     /// </summary>

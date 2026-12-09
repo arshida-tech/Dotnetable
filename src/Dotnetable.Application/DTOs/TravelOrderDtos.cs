@@ -1,8 +1,9 @@
 namespace Dotnetable.Application.DTOs;
 
 /// <summary>
-/// A flight or hotel hold recorded for the signed-in website customer.
-/// The sale price, cost, tax, and description are stored on the order line.
+/// Travel caller of <see cref="PartnerSaleWrite"/>. Kind is <c>flight</c> or <c>hotel</c>,
+/// and scope is <c>domestic</c> or <c>foreign</c>. The sale is stored as a partner sale
+/// with partner <c>travel</c>, not as a separate order type.
 /// </summary>
 public sealed class TravelOrderWrite
 {
@@ -35,4 +36,11 @@ public sealed class TravelOrderWrite
     public string? NationalId { get; set; }
 
     public string? Note { get; set; }
+}
+
+/// <summary>Tells the site admins that delivery failed in the connected system after the buyer paid.</summary>
+public sealed class TravelIssueAlertWrite
+{
+    public string? Title { get; set; }
+    public string? Message { get; set; }
 }

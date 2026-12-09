@@ -70,10 +70,23 @@ public interface IOrderService
         AdminCreateOrderRequest request, int memberId, CancellationToken ct = default);
 
     /// <summary>
-    /// Records a flight or hotel hold as a pending order. The line keeps the sale price, supplier cost,
-    /// tax, and description from this call. It links a hidden service product and does not reserve stock.
+    /// Records a sale from a connected system as a pending order. The line keeps the sale price,
+    /// supplier cost, tax, and description. The caller's own document is stored and not interpreted.
+    /// A hidden service product is linked and stock is not reserved.
+    /// </summary>
+    Task<CheckoutResult> RecordPartnerSaleAsync(int websiteId, int clientId, PartnerSaleWrite write, CancellationToken ct = default);
+
+    /// <summary>
+    /// Travel caller of <see cref="RecordPartnerSaleAsync"/>: kind <c>flight</c> or <c>hotel</c>,
+    /// stored with partner <c>travel</c>.
     /// </summary>
     Task<CheckoutResult> RecordTravelAsync(int websiteId, int clientId, TravelOrderWrite write, CancellationToken ct = default);
+
+    /// <summary>Replaces the connected system's reference, invoice text, note, or document on a sale it recorded.</summary>
+    Task<CheckoutResult> UpdatePartnerSaleAsync(int websiteId, int clientId, int orderId, PartnerSaleUpdate write, CancellationToken ct = default);
+
+    /// <summary>The caller's latest order with this partner key and reference, scoped to the signed-in customer.</summary>
+    Task<Order?> GetByPartnerReferenceAsync(int websiteId, int clientId, string partner, string reference, CancellationToken ct = default);
 
     /// <summary>An order by id, scoped to a client when <paramref name="clientId"/> is given (404s otherwise), unrestricted for admin use when null.</summary>
     Task<Order?> GetByIdAsync(int orderId, int? clientId = null, CancellationToken ct = default);
