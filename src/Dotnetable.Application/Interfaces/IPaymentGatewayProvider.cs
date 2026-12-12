@@ -90,6 +90,14 @@ public interface IOnlinePaymentService
         string returnUrl, GatewayCard? card = null, CancellationToken ct = default);
 
     /// <summary>
+    /// Starts an online payment that credits the customer's wallet when the gateway verifies it.
+    /// The payment has no order. A repeated callback credits the wallet once.
+    /// </summary>
+    Task<GatewayInitiateResult> StartWalletTopUpAsync(
+        int websiteId, int clientId, decimal amount, string? currencyCode, int gatewayId, string returnUrl,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// Completes a payment from the gateway's callback: verifies server to server, marks the payment
     /// and the order, and is safe to call twice — a repeated callback returns the first outcome
     /// rather than crediting the order again.

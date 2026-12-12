@@ -24,6 +24,8 @@ public enum GlAccount
     ShippingIncome = 4200,
     MarkupIncome = 4300,
     OtherIncome = 4400,
+    /// <summary>Fee kept when a paid order is cancelled. Not a second receipt.</summary>
+    CancellationIncome = 4410,
     AgencyContractIncome = 4500,
     AgencyFinancingIncome = 4510,
     Cogs = 5100,
@@ -65,6 +67,7 @@ public static class GlAccounts
         GlAccount.ShippingIncome => "Shipping income",
         GlAccount.MarkupIncome => "Markup income",
         GlAccount.OtherIncome => "Other income",
+        GlAccount.CancellationIncome => "Cancellation fee income",
         GlAccount.AgencyContractIncome => "Agency contract income",
         GlAccount.AgencyFinancingIncome => "Agency contract financing income",
         GlAccount.Cogs => "Cost of goods sold",
@@ -96,6 +99,7 @@ public static class GlAccounts
         GlAccount.ShippingIncome => "درآمد پست",
         GlAccount.MarkupIncome => "درآمد روکشی",
         GlAccount.OtherIncome => "سایر درآمدها",
+        GlAccount.CancellationIncome => "درآمد جریمه کنسلی",
         GlAccount.AgencyContractIncome => "درآمد قرارداد آژانس",
         GlAccount.AgencyFinancingIncome => "درآمد سود اقساط قرارداد",
         GlAccount.Cogs => "بهای تمام‌شده کالا",
@@ -116,6 +120,7 @@ public static class GlAccounts
             or GlAccount.PayrollTaxPayable or GlAccount.InsurancePayable or GlAccount.PayrollPayable => GlAccountType.Liability,
         GlAccount.Equity or GlAccount.RetainedEarnings => GlAccountType.Equity,
         GlAccount.Sales or GlAccount.ShippingIncome or GlAccount.MarkupIncome or GlAccount.OtherIncome
+            or GlAccount.CancellationIncome
             or GlAccount.AgencyContractIncome or GlAccount.AgencyFinancingIncome => GlAccountType.Income,
         _ => GlAccountType.Expense,
     };

@@ -7,6 +7,13 @@ public interface IVatInvoiceService
     /// <summary>Issues the sales VAT invoice for an order. A second call returns the invoice already issued.</summary>
     Task<VatInvoiceResult> IssueFromOrderAsync(int orderId, int? memberId, CancellationToken ct = default);
 
+    /// <summary>
+    /// Issues a sales-return invoice for the refunded gross. The penalty stays on the original invoice.
+    /// Requires an issued invoice for the order.
+    /// </summary>
+    Task<VatInvoiceResult> IssueCreditNoteAsync(
+        int orderId, decimal refundGross, decimal penaltyGross, string? reason, int? memberId, CancellationToken ct = default);
+
     /// <summary>Records a purchase VAT invoice received from a supplier.</summary>
     Task<VatInvoiceResult> ReceiveAsync(VatInvoiceReceiveWrite write, int? memberId, CancellationToken ct = default);
 

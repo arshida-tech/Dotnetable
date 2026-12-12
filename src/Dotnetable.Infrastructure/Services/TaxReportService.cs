@@ -111,7 +111,11 @@ public class TaxReportService : ITaxReportService
             _context, request.WebsiteId, (byte)VatInvoiceDirection.Issued, fromDt, toDt, ct);
         var received = await VatInvoiceService.InPeriodAsync(
             _context, request.WebsiteId, (byte)VatInvoiceDirection.Received, fromDt, toDt, ct);
-        var issuedLines = issued.Select(v => InvoiceLine(v, "Issued")).ToList();
+        var credits = await VatInvoiceService.InPeriodAsync(
+            _context, request.WebsiteId, (byte)VatInvoiceDirection.Credit, fromDt, toDt, ct);
+        var issuedLines = issued.Select(v => InvoiceLine(v, "Issued"))
+            .Concat(credits.Select(v => Negate(InvoiceLine(v, "Credit"))))
+            .ToList();
         var receivedLines = received.Select(v => InvoiceLine(v, "Received")).ToList();
 
         return new VatReportDto
@@ -164,6 +168,20 @@ public class TaxReportService : ITaxReportService
         Gross = invoice.PayableTotal,
         PricesIncludeTax = invoice.PricesIncludeTax,
         Counterparty = invoice.OtherName,
+    };
+
+    private static VatReportLineDto Negate(VatReportLineDto line) => new()
+    {
+        Source = line.Source,
+        DocumentId = line.DocumentId,
+        DocumentNumber = line.DocumentNumber,
+        Date = line.Date,
+        CurrencyCode = line.CurrencyCode,
+        Net = -line.Net,
+        Tax = -line.Tax,
+        Gross = -line.Gross,
+        PricesIncludeTax = line.PricesIncludeTax,
+        Counterparty = line.Counterparty,
     };
 
     public async Task<OrderInvoiceDto?> GetOrderInvoiceAsync(int orderId, CancellationToken ct = default)

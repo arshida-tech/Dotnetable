@@ -39,6 +39,13 @@ public interface IFinancialLedgerService
     Task PostCustomerRefundAsync(int orderId, int paymentId, decimal amount, string? note, int? memberId, CancellationToken ct = default);
 
     /// <summary>
+    /// Moves the net cancellation fee out of sales and into cancellation-fee income.
+    /// The fee was already collected on the original receipt, so this posts no cash.
+    /// Idempotent only by the caller's own decision to pass the fee once.
+    /// </summary>
+    Task PostCancellationPenaltyAsync(int orderId, decimal penaltyGross, string? note, int? memberId, CancellationToken ct = default);
+
+    /// <summary>
     /// Posts site return-shipping expense and an analytical site P&amp;L row for a completed RMA.
     /// Idempotent per return request.
     /// </summary>

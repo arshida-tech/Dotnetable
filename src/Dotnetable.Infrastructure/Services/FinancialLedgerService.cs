@@ -407,27 +407,65 @@ public class FinancialLedgerService : IFinancialLedgerService
             : "cash";
         var meta = "{\"asset\":\"" + asset + "\"}";
         var groupId = Guid.NewGuid();
+        var (_, tax) = RefundMoney.Split(amount, order.GrandTotal, order.TaxTotal);
+        var alreadyTax = await _context.FinancialLedgerEntries.AsNoTracking()
+            .Where(e => e.OrderID == orderId && e.IsCurrent && e.TransactionType == FinancialTransactionTypes.OrderTaxReversal)
+            .SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
+        var taxRoom = order.TaxTotal - alreadyTax;
+        if (taxRoom < 0) taxRoom = 0;
+        if (tax > taxRoom) tax = taxRoom;
+        if (tax > amount) tax = amount;
+        var net = amount - tax;
+        var netUsd = amount > 0 ? Math.Round(usd * net / amount, 4) : 0;
+        var taxUsd = usd - netUsd;
 
-        await PostAsync(new PostFinancialEntryRequest
+        if (net > 0)
         {
-            WebsiteId = order.WebsiteID,
-            TransactionType = FinancialTransactionTypes.CustomerRefund,
-            Flow = FinancialFlow.Out,
-            Amount = amount,
-            AmountUsd = usd,
-            CurrencyCode = order.CurrencyCode,
-            Title = $"Refund for order {order.OrderNumber}",
-            Description = note,
-            ReportToTax = order.ReportToTax,
-            VendorVisible = false,
-            OrderId = orderId,
-            PaymentId = paymentId,
-            WebsiteClientId = order.WebsiteClientID,
-            MemberId = memberId,
-            EventGroupId = groupId,
-            MetaJson = meta,
-            SkipGlProjection = true,
-        }, ct);
+            await PostAsync(new PostFinancialEntryRequest
+            {
+                WebsiteId = order.WebsiteID,
+                TransactionType = FinancialTransactionTypes.CustomerRefund,
+                Flow = FinancialFlow.Out,
+                Amount = net,
+                AmountUsd = netUsd,
+                CurrencyCode = order.CurrencyCode,
+                Title = $"Refund for order {order.OrderNumber}",
+                Description = note,
+                ReportToTax = order.ReportToTax,
+                VendorVisible = false,
+                OrderId = orderId,
+                PaymentId = paymentId,
+                WebsiteClientId = order.WebsiteClientID,
+                MemberId = memberId,
+                EventGroupId = groupId,
+                MetaJson = meta,
+                SkipGlProjection = true,
+            }, ct);
+        }
+
+        if (tax > 0)
+        {
+            await PostAsync(new PostFinancialEntryRequest
+            {
+                WebsiteId = order.WebsiteID,
+                TransactionType = FinancialTransactionTypes.OrderTaxReversal,
+                Flow = FinancialFlow.Out,
+                Amount = tax,
+                AmountUsd = taxUsd,
+                CurrencyCode = order.CurrencyCode,
+                Title = $"VAT reversed for order {order.OrderNumber}",
+                Description = note,
+                ReportToTax = order.ReportToTax,
+                VendorVisible = false,
+                OrderId = orderId,
+                PaymentId = paymentId,
+                WebsiteClientId = order.WebsiteClientID,
+                MemberId = memberId,
+                EventGroupId = groupId,
+                MetaJson = meta,
+                SkipGlProjection = true,
+            }, ct);
+        }
 
         // A full refund treats the merchant fee as returned by the gateway. A partial refund keeps it.
         if (payment is not null
@@ -459,6 +497,50 @@ public class FinancialLedgerService : IFinancialLedgerService
                 SkipGlProjection = true,
             }, ct);
         }
+
+        try { await _gl.ProjectEventGroupAsync(order.WebsiteID, groupId, ct); }
+        catch { /* never break commercial flows */ }
+    }
+
+    public async Task PostCancellationPenaltyAsync(int orderId, decimal penaltyGross, string? note, int? memberId, CancellationToken ct = default)
+    {
+        await using var lease = await DbLease.OpenAsync(_contextFactory, ct);
+        var context = lease.Context;
+        if (penaltyGross <= 0) return;
+
+        var order = await context.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.OrderID == orderId, ct);
+        if (order is null) return;
+
+        var (net, _) = RefundMoney.Split(penaltyGross, order.GrandTotal, order.TaxTotal);
+        var salesNet = Math.Max(0, order.GrandTotal - order.TaxTotal);
+        var already = await context.FinancialLedgerEntries.AsNoTracking()
+            .Where(e => e.OrderID == orderId && e.IsCurrent && e.TransactionType == FinancialTransactionTypes.CancellationPenalty)
+            .SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
+        var room = salesNet - already;
+        if (room < 0) room = 0;
+        if (net > room) net = room;
+        if (net <= 0) return;
+
+        var rate = order.ExchangeRateToUsd > 0 ? order.ExchangeRateToUsd : 1m;
+        var groupId = Guid.NewGuid();
+        await PostAsync(new PostFinancialEntryRequest
+        {
+            WebsiteId = order.WebsiteID,
+            TransactionType = FinancialTransactionTypes.CancellationPenalty,
+            Flow = FinancialFlow.Component,
+            Amount = net,
+            AmountUsd = decimal.Round(net * rate, 4),
+            CurrencyCode = order.CurrencyCode,
+            Title = $"Cancellation fee for order {order.OrderNumber}",
+            Description = note,
+            ReportToTax = order.ReportToTax,
+            VendorVisible = false,
+            OrderId = orderId,
+            WebsiteClientId = order.WebsiteClientID,
+            MemberId = memberId,
+            EventGroupId = groupId,
+            SkipGlProjection = true,
+        }, ct);
 
         try { await _gl.ProjectEventGroupAsync(order.WebsiteID, groupId, ct); }
         catch { /* never break commercial flows */ }

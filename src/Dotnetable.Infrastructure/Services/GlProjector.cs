@@ -62,6 +62,7 @@ public class GlProjector : IGlProjector
         var shippingInc = Acc(GlAccount.ShippingIncome);
         var markupInc = Acc(GlAccount.MarkupIncome);
         var otherInc = Acc(GlAccount.OtherIncome);
+        var cancelInc = Acc(GlAccount.CancellationIncome);
         var cogs = Acc(GlAccount.Cogs);
         var refunds = Acc(GlAccount.RefundsAndDiscounts);
         var vendorExp = Acc(GlAccount.VendorSettlements);
@@ -158,6 +159,19 @@ public class GlProjector : IGlProjector
         {
             if (refunds > 0) lines.Add(Dr(refunds, row.Amount, "Customer refund"));
             CreditAsset(row.PaymentID, row.MetaJson, row.Amount, "Refund paid");
+        }
+
+        foreach (var row in rows.Where(r => r.TransactionType == FinancialTransactionTypes.OrderTaxReversal))
+        {
+            if (taxPay > 0) lines.Add(Dr(taxPay, row.Amount, "VAT reversed"));
+            CreditAsset(row.PaymentID, row.MetaJson, row.Amount, "VAT refunded");
+        }
+
+        var penalty = Sum(FinancialTransactionTypes.CancellationPenalty);
+        if (penalty > 0 && sales > 0 && cancelInc > 0)
+        {
+            lines.Add(Dr(sales, penalty, "Cancellation fee moved out of sales"));
+            lines.Add(Cr(cancelInc, penalty, "Cancellation fee income"));
         }
 
         if (inventoryCogs > 0 && cogs > 0 && inventory > 0)

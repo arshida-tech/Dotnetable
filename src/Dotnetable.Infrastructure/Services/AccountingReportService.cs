@@ -97,6 +97,12 @@ public class AccountingReportService : IAccountingReportService
                         && v.Direction == (byte)VatInvoiceDirection.Issued
                         && v.InvoiceDate >= fromDt && v.InvoiceDate <= toDt)
             .SumAsync(v => (decimal?)v.TaxTotal, ct) ?? 0;
+        var credited = await context.VatInvoices.AsNoTracking()
+            .Where(v => v.WebsiteID == websiteId
+                        && v.Direction == (byte)VatInvoiceDirection.Credit
+                        && v.InvoiceDate >= fromDt && v.InvoiceDate <= toDt)
+            .SumAsync(v => (decimal?)v.TaxTotal, ct) ?? 0;
+        issued -= credited;
 
         await _coa.EnsureSeededAsync(websiteId, ct);
         var codes = await context.ChartOfAccounts.AsNoTracking()

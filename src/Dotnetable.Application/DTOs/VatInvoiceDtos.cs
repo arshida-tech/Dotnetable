@@ -26,6 +26,9 @@ public sealed class VatInvoiceDto
     public string? MoadianReference { get; init; }
     public DateTime? MoadianSentAt { get; init; }
     public string? MoadianLastError { get; init; }
+
+    /// <summary>Sales-return invoices already issued against this order.</summary>
+    public List<VatInvoiceSummaryDto> Credits { get; set; } = [];
 }
 
 public sealed class VatInvoiceLineDto

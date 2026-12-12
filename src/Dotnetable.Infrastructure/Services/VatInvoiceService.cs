@@ -1,4 +1,5 @@
 using Dotnetable.Application.DTOs;
+using Dotnetable.Application.Financial;
 using Dotnetable.Application.Interfaces;
 using Dotnetable.Domain.Entities;
 using Dotnetable.Domain.Enums;
@@ -118,6 +119,99 @@ public class VatInvoiceService : IVatInvoiceService
             invoice.Order = order;
             return new VatInvoiceResult(true, null, Map(invoice));
         });
+    }
+
+    public async Task<VatInvoiceResult> IssueCreditNoteAsync(
+        int orderId, decimal refundGross, decimal penaltyGross, string? reason, int? memberId, CancellationToken ct = default)
+    {
+        if (refundGross <= 0)
+            return new VatInvoiceResult(false, "Refund amount must be greater than zero.", null);
+
+        await using var context = await _contextFactory.CreateDbContextAsync(ct);
+        var issued = await context.VatInvoices
+            .Include(v => v.Order)
+            .FirstOrDefaultAsync(v => v.OrderID == orderId && v.Direction == (byte)VatInvoiceDirection.Issued, ct);
+        if (issued is null)
+            return new VatInvoiceResult(false, "VAT invoice has not been issued.", null);
+
+        var order = issued.Order ?? await context.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.OrderID == orderId, ct);
+        var (net, tax) = RefundMoney.Split(refundGross, order?.GrandTotal ?? issued.PayableTotal, order?.TaxTotal ?? issued.TaxTotal);
+        var creditedTax = await context.VatInvoices.AsNoTracking()
+            .Where(v => v.OrderID == orderId && v.Direction == (byte)VatInvoiceDirection.Credit)
+            .SumAsync(v => (decimal?)v.TaxTotal, ct) ?? 0m;
+        var taxRoom = issued.TaxTotal - creditedTax;
+        if (taxRoom < 0) taxRoom = 0;
+        if (tax > taxRoom) tax = taxRoom;
+        if (tax > refundGross) tax = refundGross;
+        net = refundGross - tax;
+
+        var count = await context.VatInvoices.CountAsync(
+            v => v.OrderID == orderId && v.Direction == (byte)VatInvoiceDirection.Credit, ct);
+        var number = $"R{orderId}-{count + 1}";
+        if (number.Length > 40)
+            number = number[..40];
+
+        var penaltyNote = penaltyGross > 0
+            ? $"جریمه کنسلی {penaltyGross:0.####} از مبلغ پرداخت‌شده کسر شد و برگشت داده نشد."
+            : null;
+        var note = string.Join(" ", new[] { penaltyNote, reason }.Where(part => !string.IsNullOrWhiteSpace(part)));
+
+        var credit = new VatInvoice
+        {
+            WebsiteID = issued.WebsiteID,
+            Direction = (byte)VatInvoiceDirection.Credit,
+            InvoiceNumber = number,
+            InvoiceDate = DateTime.UtcNow,
+            OrderID = orderId,
+            CurrencyCode = issued.CurrencyCode,
+            OurName = issued.OurName,
+            OurNationalId = issued.OurNationalId,
+            OurEconomicCode = issued.OurEconomicCode,
+            OurVatNumber = issued.OurVatNumber,
+            OurRegistrationNumber = issued.OurRegistrationNumber,
+            OurPhone = issued.OurPhone,
+            OurEmail = issued.OurEmail,
+            OurAddress = issued.OurAddress,
+            OtherName = issued.OtherName,
+            OtherNationalId = issued.OtherNationalId,
+            OtherEconomicCode = issued.OtherEconomicCode,
+            OtherPhone = issued.OtherPhone,
+            OtherEmail = issued.OtherEmail,
+            OtherAddress = issued.OtherAddress,
+            OtherPostalCode = issued.OtherPostalCode,
+            NetTotal = net,
+            DiscountTotal = 0,
+            TaxTotal = tax,
+            PayableTotal = refundGross,
+            PricesIncludeTax = issued.PricesIncludeTax,
+            Note = Clip(note, 1000),
+            CreatedByMemberID = memberId,
+            CreatedAt = DateTime.UtcNow,
+        };
+        credit.Lines.Add(new VatInvoiceLine
+        {
+            Description = "برگشت از فروش",
+            Quantity = 1,
+            Unit = "سرویس",
+            UnitPrice = net,
+            DiscountAmount = 0,
+            NetAmount = net,
+            TaxAmount = tax,
+            PayableAmount = refundGross,
+        });
+
+        context.VatInvoices.Add(credit);
+        try
+        {
+            await context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            return new VatInvoiceResult(false, "This credit note is already recorded.", null);
+        }
+
+        credit.Order = order;
+        return new VatInvoiceResult(true, null, Map(credit));
     }
 
     public async Task<VatInvoiceResult> ReceiveAsync(VatInvoiceReceiveWrite write, int? memberId, CancellationToken ct = default)
@@ -251,7 +345,27 @@ public class VatInvoiceService : IVatInvoiceService
             .Include(v => v.Lines)
             .Include(v => v.Order)
             .FirstOrDefaultAsync(v => v.OrderID == orderId && v.Direction == (byte)VatInvoiceDirection.Issued, ct);
-        return invoice is null ? null : Map(invoice);
+        if (invoice is null)
+            return null;
+
+        var dto = Map(invoice);
+        dto.Credits = await context.VatInvoices.AsNoTracking()
+            .Where(v => v.OrderID == orderId && v.Direction == (byte)VatInvoiceDirection.Credit)
+            .OrderBy(v => v.VatInvoiceID)
+            .Select(v => new VatInvoiceSummaryDto
+            {
+                VatInvoiceId = v.VatInvoiceID,
+                Direction = "credit",
+                InvoiceNumber = v.InvoiceNumber,
+                InvoiceDate = v.InvoiceDate,
+                OrderId = v.OrderID,
+                OtherPartyName = v.OtherName ?? "",
+                CurrencyCode = v.CurrencyCode,
+                TaxTotal = v.TaxTotal,
+                PayableTotal = v.PayableTotal,
+            })
+            .ToListAsync(ct);
+        return dto;
     }
 
     public async Task<IReadOnlyList<VatInvoiceSummaryDto>> ListAsync(VatInvoiceListQuery query, CancellationToken ct = default)
@@ -363,8 +477,12 @@ public class VatInvoiceService : IVatInvoiceService
         };
     }
 
-    private static string DirectionName(byte direction) =>
-        direction == (byte)VatInvoiceDirection.Received ? "received" : "issued";
+    private static string DirectionName(byte direction) => direction switch
+    {
+        (byte)VatInvoiceDirection.Received => "received",
+        (byte)VatInvoiceDirection.Credit => "credit",
+        _ => "issued",
+    };
 
     private static byte? DirectionOrNull(string? direction)
     {
@@ -372,6 +490,8 @@ public class VatInvoiceService : IVatInvoiceService
             return (byte)VatInvoiceDirection.Issued;
         if (string.Equals(direction, "received", StringComparison.OrdinalIgnoreCase))
             return (byte)VatInvoiceDirection.Received;
+        if (string.Equals(direction, "credit", StringComparison.OrdinalIgnoreCase))
+            return (byte)VatInvoiceDirection.Credit;
         return null;
     }
 

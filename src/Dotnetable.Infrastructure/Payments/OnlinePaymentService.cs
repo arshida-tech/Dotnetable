@@ -31,6 +31,7 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
     private readonly IPaymentGatewayProviderRegistry _registry;
     private readonly IOrderService _orders;
     private readonly IFinancialLedgerService _ledger;
+    private readonly IClientWalletService _wallet;
     private readonly ILogger<OnlinePaymentService> _logger;
 
     public OnlinePaymentService(
@@ -38,12 +39,14 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
         IPaymentGatewayProviderRegistry registry,
         IOrderService orders,
         IFinancialLedgerService ledger,
+        IClientWalletService wallet,
         ILogger<OnlinePaymentService> logger)
     {
         _contextFactory = contextFactory;
         _registry = registry;
         _orders = orders;
         _ledger = ledger;
+        _wallet = wallet;
         _logger = logger;
     }
 
@@ -144,6 +147,87 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
         return result;
     }
 
+    public async Task<GatewayInitiateResult> StartWalletTopUpAsync(
+        int websiteId, int clientId, decimal amount, string? currencyCode, int gatewayId, string returnUrl,
+        CancellationToken ct = default)
+    {
+        if (amount <= 0)
+            return GatewayInitiateResult.Fail("Amount must be greater than zero.");
+        if (amount > 1_000_000_000m)
+            return GatewayInitiateResult.Fail("Amount is too large.");
+
+        await using var context = await _contextFactory.CreateDbContextAsync(ct);
+        var website = await context.Websites.AsNoTracking().FirstOrDefaultAsync(w => w.WebsiteID == websiteId, ct);
+        if (website is null)
+            return GatewayInitiateResult.Fail("Website not found.");
+
+        var code = string.IsNullOrWhiteSpace(currencyCode)
+            ? website.DefaultCurrencyCode
+            : currencyCode.Trim().ToUpperInvariant();
+        if (code.Length > 3)
+            code = code[..3];
+
+        var enabled = await _wallet.GetEnabledWalletCurrenciesAsync(websiteId, ct);
+        if (enabled.Count > 0 && enabled.All(c => !string.Equals(c.CurrencyCode, code, StringComparison.OrdinalIgnoreCase)))
+            return GatewayInitiateResult.Fail("This currency is not enabled for the wallet.");
+
+        var client = await context.WebsiteClients.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.WebsiteClientID == clientId && c.WebsiteID == websiteId, ct);
+        if (client is null)
+            return GatewayInitiateResult.Fail("Customer not found.");
+
+        var gatewayRow = await context.PaymentGateways.AsNoTracking()
+            .FirstOrDefaultAsync(g => g.PaymentGatewayID == gatewayId && g.WebsiteID == websiteId && g.IsActive, ct);
+        if (gatewayRow is null)
+            return GatewayInitiateResult.Fail("Payment gateway not found.");
+
+        var provider = _registry.Find(gatewayRow.Provider);
+        if (provider is null)
+            return GatewayInitiateResult.Fail($"Unknown payment gateway '{gatewayRow.Provider}'.");
+        var gatewayContext = ToContext(gatewayRow);
+        if (!provider.IsConfigured(gatewayContext))
+            return GatewayInitiateResult.Fail($"{provider.DisplayName} is not fully configured.");
+
+        var payment = new Payment
+        {
+            WebsiteID = websiteId,
+            OrderID = null,
+            WebsiteClientID = clientId,
+            Method = (byte)PaymentMethod.OnlineGateway,
+            PaymentGatewayID = gatewayRow.PaymentGatewayID,
+            Amount = amount,
+            CurrencyCode = code,
+            ExchangeRateToUsd = 1,
+            AmountUsd = string.Equals(code, "USD", StringComparison.OrdinalIgnoreCase) ? amount : 0,
+            Status = (byte)PaymentStatus.Pending,
+            CreatedAt = DateTime.UtcNow,
+        };
+        context.Payments.Add(payment);
+        await context.SaveChangesAsync(ct);
+
+        var effectiveReturnUrl = string.IsNullOrWhiteSpace(gatewayRow.CallbackUrl) ? returnUrl : gatewayRow.CallbackUrl;
+        var result = await provider.InitiateAsync(gatewayContext, new GatewayPaymentRequest(
+            PaymentId: payment.PaymentID,
+            Amount: amount,
+            CurrencyCode: code,
+            OrderNumber: $"W-{payment.PaymentID}",
+            ReturnUrl: effectiveReturnUrl,
+            Description: "Wallet top-up",
+            PayerEmail: client.Email,
+            PayerMobile: client.Cellphone), ct);
+
+        if (!result.Success || string.IsNullOrWhiteSpace(result.Authority))
+        {
+            payment.Status = (byte)PaymentStatus.Failed;
+            await context.SaveChangesAsync(ct);
+            return result;
+        }
+
+        payment.GatewayAuthority = result.Authority;
+        await context.SaveChangesAsync(ct);
+        return result;
+    }
+
     public async Task<GatewayVerifyResult> CompleteAsync(int websiteId, GatewayCallback callback,
         CancellationToken ct = default)
     {
@@ -163,7 +247,10 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
         // stored state rather than re-verifying is what stops a second callback from crediting the
         // order twice.
         if (payment.Status == (byte)PaymentStatus.Paid)
+        {
+            await CreditWalletTopUpAsync(context, payment, ct);
             return new GatewayVerifyResult(true, payment.GatewayRefNumber, null, null, null, AlreadyVerified: true);
+        }
 
         if (payment.PaymentGateway is null)
             return GatewayVerifyResult.Fail("The gateway for this payment no longer exists.");
@@ -217,6 +304,7 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
         {
             try { await _ledger.PostGatewayFeeAsync(payment.PaymentID, ct); }
             catch (Exception ex) { _logger.LogWarning(ex, "Gateway fee ledger failed for payment {PaymentId}", payment.PaymentID); }
+            await CreditWalletTopUpAsync(context, payment, ct);
         }
 
         var quizAttempt = await context.QuizAttempts.FirstOrDefaultAsync(a => a.PaymentID == payment.PaymentID, ct);
@@ -227,6 +315,51 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Credits a verified online payment that has no order. A quiz fee uses the same shape and is left alone.
+    /// A second callback finds the wallet row already stored on the payment.
+    /// </summary>
+    private async Task CreditWalletTopUpAsync(AppDbContext context, Payment payment, CancellationToken ct)
+    {
+        if (payment.OrderID is not null || payment.Method != (byte)PaymentMethod.OnlineGateway)
+            return;
+        if (payment.Status != (byte)PaymentStatus.Paid)
+            return;
+        if (await context.QuizAttempts.AnyAsync(a => a.PaymentID == payment.PaymentID, ct))
+            return;
+        if (payment.ClientWalletTransactionID is not null)
+            return;
+
+        var existing = await context.ClientWalletTransactions.AsNoTracking()
+            .Where(t => t.WebsiteID == payment.WebsiteID
+                        && t.SourceType == (byte)ClientWalletSourceType.Payment
+                        && t.SourceId == payment.PaymentID
+                        && t.Type == (byte)ClientWalletTransactionType.CustomerDeposit)
+            .Select(t => (int?)t.ClientWalletTransactionID)
+            .FirstOrDefaultAsync(ct);
+        if (existing is int found)
+        {
+            payment.ClientWalletTransactionID = found;
+            await context.SaveChangesAsync(ct);
+            return;
+        }
+
+        try
+        {
+            var tx = await _wallet.ApplyAsync(
+                payment.WebsiteID, payment.WebsiteClientID,
+                (byte)ClientWalletTransactionType.CustomerDeposit, payment.Amount,
+                (byte)ClientWalletSourceType.Payment, payment.PaymentID,
+                "Wallet top-up", null, payment.CurrencyCode, ct);
+            payment.ClientWalletTransactionID = tx.ClientWalletTransactionID;
+            await context.SaveChangesAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Wallet top-up credit failed for payment {PaymentId}", payment.PaymentID);
+        }
     }
 
     /// <summary>

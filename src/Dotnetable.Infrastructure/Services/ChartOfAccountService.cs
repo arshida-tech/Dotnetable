@@ -94,6 +94,8 @@ public class ChartOfAccountService : IChartOfAccountService
         Map(FinancialTransactionTypes.CustomerPayment, FinancialFlow.In, GlAccount.Cash, GlAccount.Sales);
         Map(FinancialTransactionTypes.AdditionalCharge, FinancialFlow.In, GlAccount.Cash, GlAccount.OtherIncome);
         Map(FinancialTransactionTypes.CustomerRefund, FinancialFlow.Out, GlAccount.RefundsAndDiscounts, GlAccount.Cash);
+        Map(FinancialTransactionTypes.OrderTaxReversal, FinancialFlow.Out, GlAccount.VatPayable, GlAccount.CustomerDeposits);
+        Map(FinancialTransactionTypes.CancellationPenalty, FinancialFlow.Component, GlAccount.Sales, GlAccount.CancellationIncome);
         Map(FinancialTransactionTypes.OrderShipping, FinancialFlow.Component, GlAccount.AccountsReceivable, GlAccount.ShippingIncome);
         Map(FinancialTransactionTypes.OrderMarkup, FinancialFlow.Component, GlAccount.AccountsReceivable, GlAccount.MarkupIncome);
         Map(FinancialTransactionTypes.OrderLineRevenue, FinancialFlow.Component, GlAccount.AccountsReceivable, GlAccount.Sales);

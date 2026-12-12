@@ -15,17 +15,20 @@ public class OrdersController : BaseController
     private readonly IWebsiteService _website;
     private readonly IVatInvoiceService _vatInvoices;
     private readonly IAdminNotificationService _notifications;
+    private readonly IPaymentService _payments;
 
     public OrdersController(
         IOrderService orderService,
         IWebsiteService websiteService,
         IVatInvoiceService vatInvoices,
-        IAdminNotificationService notifications)
+        IAdminNotificationService notifications,
+        IPaymentService payments)
     {
         _orderService = orderService;
         _website = websiteService;
         _vatInvoices = vatInvoices;
         _notifications = notifications;
+        _payments = payments;
     }
 
     [HttpGet]
@@ -48,6 +51,37 @@ public class OrdersController : BaseController
     {
         var invoice = await _vatInvoices.GetIssuedForClientAsync(id, CurrentClientId, ct);
         return invoice is null ? NotFound(new { message = "VAT invoice has not been issued." }) : Ok(invoice);
+    }
+
+    public sealed class RefundOrderRequest
+    {
+        public decimal RefundAmount { get; set; }
+        public decimal PenaltyAmount { get; set; }
+        public string? Reason { get; set; }
+    }
+
+    /// <summary>
+    /// Returns <see cref="RefundOrderRequest.RefundAmount"/> to the customer's wallet and keeps
+    /// <see cref="RefundOrderRequest.PenaltyAmount"/> as the cancellation fee. Issues a sales-return invoice.
+    /// </summary>
+    [HttpPost("{id:int}/refund")]
+    public async Task<IActionResult> Refund(int id, [FromBody] RefundOrderRequest? body, CancellationToken ct = default)
+    {
+        if (body is null)
+            return BadRequest(new { message = "Refund is required." });
+        if (await ResolveWebsiteAsync(_website, ct) is not { } website)
+            return BadRequest(new { message = "Unknown or missing website." });
+
+        var (ok, error, result) = await _payments.RequestCustomerRefundAsync(
+            website.WebsiteID, CurrentClientId, id, body.RefundAmount, body.PenaltyAmount, body.Reason, ct);
+        if (!ok || result is null)
+            return BadRequest(new { message = error });
+        return Ok(new
+        {
+            refunded = result.Refunded,
+            penalty = result.Penalty,
+            creditNoteNumber = result.CreditNoteNumber,
+        });
     }
 
     /// <summary>

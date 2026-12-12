@@ -18,6 +18,10 @@ public static class FinancialTransactionTypes
     /// <summary>Customer wallet paid out. Dr customer deposits, Cr cash.</summary>
     public const string WalletWithdrawal = "WalletWithdrawal";
     public const string CustomerRefund = "CustomerRefund";
+    /// <summary>VAT included in a customer refund. Dr VAT payable, Cr the same asset as the refund.</summary>
+    public const string OrderTaxReversal = "OrderTaxReversal";
+    /// <summary>Cancellation fee kept from the original sale. Dr sales, Cr cancellation income. No cash movement.</summary>
+    public const string CancellationPenalty = "CancellationPenalty";
     public const string AdditionalCharge = "AdditionalCharge";
     public const string OrderShipping = "OrderShipping";
     public const string OrderTax = "OrderTax";

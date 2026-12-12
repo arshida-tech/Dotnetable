@@ -387,7 +387,7 @@ public class ClientWalletService : IClientWalletService
     private async Task PostLiabilityBooksAsync(ClientWalletTransaction transaction, CancellationToken ct)
     {
         if (_ledger is null || transaction.Amount == 0) return;
-        var incoming = transaction.Type == (byte)ClientWalletTransactionType.AdminDeposit
+        var incoming = transaction.Type is (byte)ClientWalletTransactionType.AdminDeposit or (byte)ClientWalletTransactionType.CustomerDeposit
             || (transaction.Type == (byte)ClientWalletTransactionType.AdminAdjustment && transaction.Amount > 0);
         var outgoing = transaction.Type == (byte)ClientWalletTransactionType.AdminAdjustment && transaction.Amount < 0;
         if (!incoming && !outgoing) return;

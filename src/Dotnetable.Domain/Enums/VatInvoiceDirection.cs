@@ -5,4 +5,6 @@ public enum VatInvoiceDirection : byte
 {
     Issued = 1,
     Received = 2,
+    /// <summary>Sales return (برگشت از فروش) against an issued invoice. Tax reports subtract it.</summary>
+    Credit = 3,
 }

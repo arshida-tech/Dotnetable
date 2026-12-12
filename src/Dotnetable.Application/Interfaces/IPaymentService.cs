@@ -140,6 +140,15 @@ public interface IPaymentService
         int paymentId, decimal amount, string? reason, bool toWallet, int? bankAccountId, int memberId,
         bool markCompleted = false, CancellationToken ct = default);
 
+    /// <summary>
+    /// Customer asks for part of a paid order back. <paramref name="refundAmount"/> is credited to the
+    /// wallet now. <paramref name="penaltyAmount"/> stays with the merchant as a cancellation fee.
+    /// The two together cannot exceed what is still paid. A sales-return invoice is issued for the refund.
+    /// </summary>
+    Task<(bool Success, string? Error, CustomerRefundResult? Result)> RequestCustomerRefundAsync(
+        int websiteId, int clientId, int orderId, decimal refundAmount, decimal penaltyAmount, string? reason,
+        CancellationToken ct = default);
+
     /// <summary>Paid (or partially refunded) payments that still have a refundable remainder.</summary>
     Task<IReadOnlyList<RefundablePaymentDto>> GetRefundablePaymentsAsync(
         int websiteId, int clientId, CancellationToken ct = default);
@@ -155,4 +164,12 @@ public interface IPaymentService
 
     /// <summary>Counts of bank refunds per <see cref="PaymentRefund"/>.Status for the optional website scope.</summary>
     Task<IReadOnlyDictionary<byte, int>> GetBankRefundStatusCountsAsync(int? websiteId, CancellationToken ct = default);
+}
+
+/// <summary>What a customer refund request did. Amounts are in the order currency.</summary>
+public sealed class CustomerRefundResult
+{
+    public decimal Refunded { get; init; }
+    public decimal Penalty { get; init; }
+    public string? CreditNoteNumber { get; init; }
 }

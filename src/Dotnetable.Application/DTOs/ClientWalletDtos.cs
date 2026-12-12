@@ -13,6 +13,8 @@ public enum ClientWalletTransactionType : byte
     AdminAdjustment = 5,
     /// <summary>Admin-recorded incoming money (wallet top-up / deposit).</summary>
     AdminDeposit = 6,
+    /// <summary>Customer paid an online gateway to increase this wallet. Same books as <see cref="AdminDeposit"/>.</summary>
+    CustomerDeposit = 7,
 }
 
 /// <summary>

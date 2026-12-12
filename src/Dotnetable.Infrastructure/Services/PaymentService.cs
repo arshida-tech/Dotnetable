@@ -17,11 +17,13 @@ public class PaymentService : IPaymentService
     private readonly IFinancialLedgerService _ledger;
     private readonly IStockDocumentService _stockDocs;
     private readonly IPaymentGatewayProviderRegistry? _gateways;
+    private readonly IVatInvoiceService? _vat;
 
     public PaymentService(
         IDbContextFactory<AppDbContext> contextFactory, IClientWalletService wallet, IOrderService orders,
         IAdminNotificationService notifications, IFinancialLedgerService ledger,
-        IStockDocumentService stockDocs, IPaymentGatewayProviderRegistry? gateways = null)
+        IStockDocumentService stockDocs, IPaymentGatewayProviderRegistry? gateways = null,
+        IVatInvoiceService? vat = null)
     {
         _contextFactory = contextFactory;
         _wallet = wallet;
@@ -30,6 +32,7 @@ public class PaymentService : IPaymentService
         _ledger = ledger;
         _stockDocs = stockDocs;
         _gateways = gateways;
+        _vat = vat;
     }
 
     public async Task<(bool Success, string? Error, Payment? Payment)> PayWithWalletAsync(int websiteId, int clientId, int orderId, CancellationToken ct = default)
@@ -501,13 +504,14 @@ public class PaymentService : IPaymentService
         // Destination: wallet (instant), bank (pending unless already transferred), or cash/manual (instant).
         var isCashManual = !toWallet && bankAccountId is null;
         var completedNow = toWallet || isCashManual || (bankAccountId is not null && markCompleted);
+        int? actor = memberId > 0 ? memberId : null;
 
         int? walletTxId = null;
         if (toWallet)
         {
             var tx = await _wallet.ApplyAsync(
                 payment.WebsiteID, payment.WebsiteClientID, (byte)ClientWalletTransactionType.RefundCredit, amount,
-                (byte)ClientWalletSourceType.PaymentRefund, paymentId, reason, memberId,
+                (byte)ClientWalletSourceType.PaymentRefund, paymentId, reason, actor,
                 payment.CurrencyCode, ct);
             walletTxId = tx.ClientWalletTransactionID;
         }
@@ -521,7 +525,7 @@ public class PaymentService : IPaymentService
             BankAccountID = bankAccountId,
             ClientWalletTransactionID = walletTxId,
             RefundedAt = completedNow ? DateTime.UtcNow : null,
-            CreatedByMemberID = memberId,
+            CreatedByMemberID = actor,
             CreatedAt = DateTime.UtcNow,
         };
         _context.PaymentRefunds.Add(refund);
@@ -534,12 +538,12 @@ public class PaymentService : IPaymentService
         if (payment.OrderID is int orderId)
         {
             if (fullyRefunded)
-                await _orders.TransitionStatusAsync(orderId, OrderStatus.Refunded, memberId, reason, ct);
+                await _orders.TransitionStatusAsync(orderId, OrderStatus.Refunded, actor, reason, ct);
 
             // After goods left stock: auto create Return document for warehouse QC + restock.
             try
             {
-                await _stockDocs.EnsureReturnForRefundAsync(orderId, refund.PaymentRefundID, memberId, ct);
+                await _stockDocs.EnsureReturnForRefundAsync(orderId, refund.PaymentRefundID, actor, ct);
             }
             catch
             {
@@ -548,12 +552,86 @@ public class PaymentService : IPaymentService
 
             if (completedNow)
             {
-                try { await _ledger.PostCustomerRefundAsync(orderId, paymentId, amount, reason, memberId, ct); }
+                try { await _ledger.PostCustomerRefundAsync(orderId, paymentId, amount, reason, actor, ct); }
                 catch { /* ignore */ }
             }
         }
 
         return (true, null, refund);
+    }
+
+    public async Task<(bool Success, string? Error, CustomerRefundResult? Result)> RequestCustomerRefundAsync(
+        int websiteId, int clientId, int orderId, decimal refundAmount, decimal penaltyAmount, string? reason, CancellationToken ct = default)
+    {
+        if (refundAmount <= 0)
+            return (false, "Refund amount must be greater than zero.", null);
+        if (penaltyAmount < 0)
+            return (false, "Cancellation fee cannot be negative.", null);
+
+        await using var context = await _contextFactory.CreateDbContextAsync(ct);
+        var order = await context.Orders.AsNoTracking()
+            .FirstOrDefaultAsync(o => o.OrderID == orderId && o.WebsiteID == websiteId && o.WebsiteClientID == clientId, ct);
+        if (order is null)
+            return (false, "Order not found.", null);
+        if (order.Status is not ((byte)OrderStatus.Paid or (byte)OrderStatus.Processing or (byte)OrderStatus.Shipped or (byte)OrderStatus.Completed))
+            return (false, "This order cannot be refunded.", null);
+
+        var payments = await context.Payments.AsNoTracking()
+            .Where(p => p.OrderID == orderId
+                        && (p.Status == (byte)PaymentStatus.Paid || p.Status == (byte)PaymentStatus.Refunded))
+            .OrderBy(p => p.CreatedAt)
+            .Select(p => new
+            {
+                p.PaymentID,
+                p.Amount,
+                Refunded = p.PaymentRefunds.Sum(r => (decimal?)r.Amount) ?? 0m,
+            })
+            .ToListAsync(ct);
+        var remaining = payments.Sum(p => p.Amount - p.Refunded);
+        if (refundAmount + penaltyAmount > remaining + 0.0001m)
+            return (false, $"Refund and cancellation fee cannot exceed the remaining paid amount ({remaining:0.####} {order.CurrencyCode}).", null);
+
+        if (_vat is not null)
+        {
+            var issued = await _vat.FindIssuedForOrderAsync(orderId, ct);
+            if (issued is null)
+                await _vat.IssueFromOrderAsync(orderId, null, ct);
+        }
+
+        var left = refundAmount;
+        foreach (var payment in payments)
+        {
+            if (left <= 0)
+                break;
+            var room = payment.Amount - payment.Refunded;
+            if (room <= 0)
+                continue;
+            var slice = left < room ? left : room;
+            var (ok, error, _) = await RefundAsync(payment.PaymentID, slice, reason, toWallet: true, bankAccountId: null, memberId: 0, ct: ct);
+            if (!ok)
+                return (false, error, null);
+            left -= slice;
+        }
+
+        if (penaltyAmount > 0)
+        {
+            try { await _ledger.PostCancellationPenaltyAsync(orderId, penaltyAmount, reason, null, ct); }
+            catch { /* the wallet credit already happened */ }
+        }
+
+        string? creditNumber = null;
+        if (_vat is not null)
+        {
+            var credit = await _vat.IssueCreditNoteAsync(orderId, refundAmount, penaltyAmount, reason, null, ct);
+            creditNumber = credit.Invoice?.InvoiceNumber;
+        }
+
+        return (true, null, new CustomerRefundResult
+        {
+            Refunded = refundAmount,
+            Penalty = penaltyAmount,
+            CreditNoteNumber = creditNumber,
+        });
     }
 
     public async Task<IReadOnlyList<RefundablePaymentDto>> GetRefundablePaymentsAsync(

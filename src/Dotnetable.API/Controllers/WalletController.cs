@@ -2,8 +2,10 @@ using Dotnetable.Application.Authorization;
 using Dotnetable.Application.DTOs;
 using Dotnetable.Application.Interfaces;
 using Dotnetable.Domain.Entities;
+using Dotnetable.Hosting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Dotnetable.API.Controllers;
 
@@ -16,12 +18,16 @@ public class WalletController : BaseController
     private readonly IClientWalletService _wallet;
     private readonly IClientWalletWithdrawalService _withdrawals;
     private readonly IWebsiteService _websiteService;
+    private readonly IOnlinePaymentService _online;
 
-    public WalletController(IClientWalletService wallet, IClientWalletWithdrawalService withdrawals, IWebsiteService websiteService)
+    public WalletController(
+        IClientWalletService wallet, IClientWalletWithdrawalService withdrawals, IWebsiteService websiteService,
+        IOnlinePaymentService online)
     {
         _wallet = wallet;
         _withdrawals = withdrawals;
         _websiteService = websiteService;
+        _online = online;
     }
 
     /// <summary>All balances (one row per currency wallet).</summary>
@@ -100,6 +106,25 @@ public class WalletController : BaseController
         });
     }
 
+    public sealed record WalletTopUpRequest(decimal Amount, int GatewayId, string ReturnUrl, string? CurrencyCode = null);
+
+    /// <summary>Starts an online payment that credits this customer's wallet after the gateway verifies it.</summary>
+    [HttpPost("topup/start")]
+    [EnableRateLimiting(RateLimiting.CheckoutPolicy)]
+    public async Task<IActionResult> StartTopUp([FromBody] WalletTopUpRequest request, CancellationToken ct = default)
+    {
+        var website = await ResolveWebsiteAsync(_websiteService, ct);
+        if (website is null) return NotFound(new { message = "Website could not be resolved." });
+        if (!IsOwnSiteUrl(website, request.ReturnUrl))
+            return BadRequest(new { message = "The return URL must belong to this website." });
+
+        var result = await _online.StartWalletTopUpAsync(
+            website.WebsiteID, CurrentClientId, request.Amount, request.CurrencyCode, request.GatewayId, request.ReturnUrl, ct);
+        return result.Success
+            ? Ok(new { redirectUrl = result.RedirectUrl, method = result.Method, fields = result.Fields })
+            : BadRequest(new { message = result.Error });
+    }
+
     [HttpPost("withdrawals")]
     public async Task<IActionResult> RequestWithdrawal([FromBody] WithdrawalRequest request, CancellationToken ct = default)
     {
@@ -132,6 +157,20 @@ public class WalletController : BaseController
             Items = result.Items.Select(w => ToDto(w, null)).ToList(),
             TotalCount = result.TotalCount,
         });
+    }
+
+    private static bool IsOwnSiteUrl(Website website, string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return false;
+
+        var configured = website.WebsiteAddress?.Trim();
+        if (string.IsNullOrWhiteSpace(configured)) return false;
+
+        var host = Uri.TryCreate(configured, UriKind.Absolute, out var configuredUri)
+            ? configuredUri.Host
+            : configured;
+        return string.Equals(uri.Host, host, StringComparison.OrdinalIgnoreCase);
     }
 
     private int CurrentClientId =>
