@@ -138,7 +138,7 @@ public static class SettingSecretBackfill
     {
         var provider = context.Database.ProviderName ?? "";
         if (provider.Contains("SqlServer", StringComparison.OrdinalIgnoreCase))
-            return $"SELECT [{idColumn}] AS [Value] FROM [{table}] WHERE [{valueColumn}] IS NOT NULL AND [{valueColumn}] <> N'' AND [{valueColumn}] NOT LIKE N'{SettingProtector.Prefix}%'";
+            return $"SELECT [{idColumn}] AS [Value] FROM [dbo].[{table}] WHERE [{valueColumn}] IS NOT NULL AND [{valueColumn}] <> N'' AND [{valueColumn}] NOT LIKE N'{SettingProtector.Prefix}%'";
         if (provider.Contains("MySql", StringComparison.OrdinalIgnoreCase) || provider.Contains("Maria", StringComparison.OrdinalIgnoreCase))
             return $"SELECT `{idColumn}` AS `Value` FROM `{table}` WHERE `{valueColumn}` IS NOT NULL AND `{valueColumn}` <> '' AND `{valueColumn}` NOT LIKE '{SettingProtector.Prefix}%'";
         return $"SELECT \"{idColumn}\" AS \"Value\" FROM \"{table}\" WHERE \"{valueColumn}\" IS NOT NULL AND \"{valueColumn}\" <> '' AND \"{valueColumn}\" NOT LIKE '{SettingProtector.Prefix}%'";

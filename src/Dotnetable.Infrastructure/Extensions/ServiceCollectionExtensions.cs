@@ -427,7 +427,9 @@ public static class ServiceCollectionExtensions
                 {
                     sql.EnableRetryOnFailure(3);
                     sql.MigrationsAssembly(SqlServerMigrations);
+                    sql.MigrationsHistoryTable("__EFMigrationsHistory", SqlServerDboMigrationsSqlGenerator.SchemaName);
                 });
+                SqlServerDboMigrationsSqlGenerator.Apply(options);
                 break;
 
             case "postgresql":

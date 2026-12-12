@@ -75,16 +75,16 @@ namespace Dotnetable.Migrations.SqlServer.Migrations
             // Backfill: every product already on a wishlist becomes that customer's favorite
             // (TargetType 1 = Product, ReactionType 1 = Like), counted once per customer.
             migrationBuilder.Sql(@"
-INSERT INTO [ClientReactions] ([WebsiteID], [WebsiteClientID], [TargetType], [TargetID], [ReactionType], [CreatedAt])
+INSERT INTO [dbo].[ClientReactions] ([WebsiteID], [WebsiteClientID], [TargetType], [TargetID], [ReactionType], [CreatedAt])
 SELECT MIN(w.[WebsiteID]), w.[WebsiteClientID], 1, v.[ProductID], 1, MIN(i.[AddedAt])
-FROM [WishlistItems] i
-JOIN [Wishlists] w ON w.[WishlistID] = i.[WishlistID]
-JOIN [ProductVariants] v ON v.[ProductVariantID] = i.[ProductVariantID]
+FROM [dbo].[WishlistItems] i
+JOIN [dbo].[Wishlists] w ON w.[WishlistID] = i.[WishlistID]
+JOIN [dbo].[ProductVariants] v ON v.[ProductVariantID] = i.[ProductVariantID]
 GROUP BY w.[WebsiteClientID], v.[ProductID];
 
-UPDATE p SET [FavoriteCount] = (SELECT COUNT(*) FROM [ClientReactions] r
+UPDATE p SET [FavoriteCount] = (SELECT COUNT(*) FROM [dbo].[ClientReactions] r
     WHERE r.[TargetType] = 1 AND r.[ReactionType] = 1 AND r.[TargetID] = p.[ProductID])
-FROM [Products] p;");
+FROM [dbo].[Products] p;");
         }
 
         /// <inheritdoc />

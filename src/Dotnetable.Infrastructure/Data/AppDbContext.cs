@@ -416,6 +416,11 @@ public partial class AppDbContext : DbContext
         // Optimistic-concurrency tokens differ per database engine; see ConcurrencyModelExtensions.
         var activeProvider = Database.ProviderName;
 
+        // SQL Server only. Plesk logins do not use dbo as their default schema, and unqualified
+        // names would be created there. PostgreSQL stays on public; MySQL has no schema prefix.
+        if (string.Equals(activeProvider, "Microsoft.EntityFrameworkCore.SqlServer", StringComparison.Ordinal))
+            modelBuilder.HasDefaultSchema(SqlServerDboMigrationsSqlGenerator.SchemaName);
+
         modelBuilder.Entity<AdminNotification>(entity =>
         {
             entity.HasIndex(e => new { e.MemberID, e.IsRead, e.CreatedAt }, "IX_AdminNotifications_MemberID_IsRead_CreatedAt").IsDescending(false, false, true);

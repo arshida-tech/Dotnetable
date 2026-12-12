@@ -15,7 +15,12 @@ public class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<AppDbConte
             ?? "Server=.;Database=Dotnetable;Trusted_Connection=True;TrustServerCertificate=True;";
 
         var options = new DbContextOptionsBuilder<AppDbContext>();
-        options.UseSqlServer(connectionString, sql => sql.MigrationsAssembly(typeof(DesignTimeDbContextFactory).Assembly.GetName().Name));
+        options.UseSqlServer(connectionString, sql =>
+        {
+            sql.MigrationsAssembly(typeof(DesignTimeDbContextFactory).Assembly.GetName().Name);
+            sql.MigrationsHistoryTable("__EFMigrationsHistory", SqlServerDboMigrationsSqlGenerator.SchemaName);
+        });
+        SqlServerDboMigrationsSqlGenerator.Apply(options);
         return new AppDbContext(options.Options);
     }
 
