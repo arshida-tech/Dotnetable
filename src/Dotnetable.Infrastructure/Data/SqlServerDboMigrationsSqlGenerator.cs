@@ -51,9 +51,13 @@ public sealed class SqlServerDboMigrationsSqlGenerator : SqlServerMigrationsSqlG
             if (!property.CanRead)
                 continue;
 
+            // Null schema means "the login's default schema". On Plesk that is the username
+            // schema, not dbo. A null NewSchema is worse: SQL Server then runs
+            // ALTER SCHEMA <SCHEMA_NAME()> TRANSFER and moves the table out of dbo
+            // on a later rename. Pin both to dbo.
             if (property.CanWrite
                 && property.PropertyType == typeof(string)
-                && property.Name is "Schema" or "PrincipalSchema"
+                && property.Name is "Schema" or "PrincipalSchema" or "NewSchema"
                 && property.GetValue(node) is null)
             {
                 property.SetValue(node, SchemaName);
