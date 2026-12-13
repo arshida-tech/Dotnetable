@@ -253,6 +253,57 @@ public class SitePackageServiceTests : IDisposable
         (await check.Posts.CountAsync(p => p.WebsiteID == 2 && p.Title == "Other site")).Should().Be(1);
     }
 
+    [Fact]
+    public async Task Import_SecondCopy_ReleasesGlobalUniques_AlreadyUsedByTheFirstSite()
+    {
+        await using (var db = _db.NewContext())
+        {
+            db.ProductCategories.Add(new ProductCategory
+            {
+                WebsiteID = 1,
+                Name = "Animals",
+                Slug = "animals",
+                IsActive = true,
+                SortOrder = 1,
+                GoogleProductCategoryId = 10,
+            });
+            db.MarketplaceChannels.Add(new MarketplaceChannel
+            {
+                WebsiteID = 1,
+                Provider = "GenericFeed",
+                Title = "Shop feed",
+                SettingsJSON = "{}",
+                FeedToken = "feed-token-1",
+                IncludeAllProducts = true,
+                IsActive = true,
+                CreatedAt = new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var exported = await _packages.ExportAsync(1);
+        var ticket = _packages.OpenDownload(exported.Token);
+        SitePackageImportResult imported;
+        await using (var stream = File.OpenRead(ticket!.PhysicalPath))
+            imported = await _packages.ImportAsync(stream, createWebsite: true, targetWebsiteId: null);
+
+        imported.CreatedWebsite.Should().BeTrue();
+        imported.Warnings.Should().Contain(w => w.Contains("GoogleProductCategoryId", StringComparison.Ordinal));
+        imported.Warnings.Should().Contain(w => w.Contains("FeedToken", StringComparison.Ordinal));
+
+        await using var check = _db.NewContext();
+        var copy = await check.ProductCategories.AsNoTracking().SingleAsync(c => c.WebsiteID == imported.TargetWebsiteId);
+        copy.Name.Should().Be("Animals");
+        copy.Slug.Should().Be("animals");
+        copy.GoogleProductCategoryId.Should().BeNull();
+        (await check.ProductCategories.CountAsync(c => c.WebsiteID == 1 && c.GoogleProductCategoryId == 10)).Should().Be(1);
+
+        var feed = await check.MarketplaceChannels.AsNoTracking().SingleAsync(c => c.WebsiteID == imported.TargetWebsiteId);
+        feed.Title.Should().Be("Shop feed");
+        feed.FeedToken.Should().NotBe("feed-token-1");
+        (await check.MarketplaceChannels.CountAsync(c => c.FeedToken == "feed-token-1")).Should().Be(1);
+    }
+
     public void Dispose()
     {
         _cache.Dispose();

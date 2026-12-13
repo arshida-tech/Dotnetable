@@ -60,11 +60,32 @@ public static class WebsitePackageEndpoints
             }
             catch (Exception ex)
             {
-                return Results.Json(new { message = ex.Message }, statusCode: StatusCodes.Status400BadRequest);
+                return Results.Json(new { message = ImportError(ex) }, statusCode: StatusCodes.Status400BadRequest);
             }
         }).RequireAuthorization(AdminPolicies.SuperAdminOnly).DisableAntiforgery();
     }
 
     private static bool IsTrue(string? value) =>
         string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) || value == "1";
+
+    /// <summary>
+    /// EF wraps the database error. The outer text is always
+    /// "An error occurred while saving the entity changes..." and hides the duplicate key.
+    /// </summary>
+    private static string ImportError(Exception ex)
+    {
+        var parts = new List<string>();
+        for (var cursor = ex; cursor is not null && parts.Count < 5; cursor = cursor.InnerException)
+        {
+            if (string.IsNullOrWhiteSpace(cursor.Message))
+                continue;
+            if (cursor.Message.StartsWith("An error occurred while saving the entity changes", StringComparison.Ordinal))
+                continue;
+            if (parts.Contains(cursor.Message))
+                continue;
+            parts.Add(cursor.Message);
+        }
+
+        return parts.Count == 0 ? ex.Message : string.Join(" ", parts);
+    }
 }

@@ -598,13 +598,16 @@ public sealed class SitePackageService : ISitePackageService
                         }
                     }
 
+                    if (!row.Shared)
+                        await ReleaseTakenUniquesAsync(db, shape, instance, warnings, ct);
+
                     DynamicLinq.Add(db, shape.Type, instance);
                     added.Add((row.Pk, instance));
                     if (name == nameof(FileRecord))
                         fileRows.Add((row.Pk, instance));
                 }
 
-                await db.SaveChangesAsync(ct);
+                await SaveImportAsync(db, ct);
                 foreach (var (oldPk, entity) in added)
                     Remember(db, maps, shape, oldPk, entity);
             }
@@ -612,7 +615,7 @@ public sealed class SitePackageService : ISitePackageService
 
         ApplyPending(db, maps, pending, warnings);
         if (tracked is not null)
-            await db.SaveChangesAsync(ct);
+            await SaveImportAsync(db, ct);
 
         // File restore reads the tracked rows after identifiers exist. Stash them on the context bag via maps only.
         _ = fileRows;
@@ -651,7 +654,7 @@ public sealed class SitePackageService : ISitePackageService
             site = existing ?? throw new InvalidOperationException("Target website was not found.");
         }
 
-        await db.SaveChangesAsync(ct);
+        await SaveImportAsync(db, ct);
         foreach (var id in adopted)
         {
             Map(maps, nameof(Website), id.ToString(CultureInfo.InvariantCulture), new Dictionary<string, object?>(StringComparer.Ordinal)
@@ -889,7 +892,7 @@ public sealed class SitePackageService : ISitePackageService
         }
 
         if (restored > 0)
-            await db.SaveChangesAsync(ct);
+            await SaveImportAsync(db, ct);
         _ = shape;
         return restored;
     }
@@ -1085,6 +1088,222 @@ public sealed class SitePackageService : ISitePackageService
         if (address.Length == 0)
             throw new InvalidOperationException("The package website has no address.");
         return address;
+    }
+
+    /// <summary>
+    /// A second website package is imported into a database that already holds the first copy.
+    /// Identifiers are new, but some columns are unique across the whole server (Google category id,
+    /// contract number, feed token, refresh-token hash). Those copies cannot be inserted as-is.
+    /// Nullable copies are cleared. Text and tokens are given a new unused value.
+    /// </summary>
+    private static async Task ReleaseTakenUniquesAsync(
+        AppDbContext db, TableShape shape, object instance, List<string> warnings, CancellationToken ct)
+    {
+        var keyNames = shape.Key.Properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var index in shape.Type.GetIndexes().Where(i => i.IsUnique))
+        {
+            var columns = index.Properties.OfType<IProperty>().ToList();
+            if (columns.Count == 0 || columns.All(p => keyNames.Contains(p.Name)))
+                continue;
+            if (columns.Any(p => Read(db, instance, p) is null))
+                continue;
+            if (!IndexApplies(index, name => shape.Columns.FirstOrDefault(c => c.Name == name) is { } column ? Read(db, instance, column) : null))
+                continue;
+
+            var natural = columns.Where(p => !IsForeignKey(shape, p)).ToList();
+            if (natural.Count == 0)
+                continue;
+            if (!await UniqueTakenAsync(db, shape, index, instance, ct))
+                continue;
+
+            var label = RowLabel(db, shape, instance);
+            if (natural.All(p => p.IsNullable))
+            {
+                foreach (var prop in natural)
+                    Set(db, instance, prop, null);
+                Warn(warnings, shape.Name + " " + label + ": " + string.Join(", ", natural.Select(p => p.Name))
+                    + " is already used on this server, so the imported copy left it empty.");
+                continue;
+            }
+
+            var text = natural.FirstOrDefault(p => p.ClrType == typeof(string));
+            if (text is not null)
+            {
+                var current = Read(db, instance, text) as string ?? "";
+                var next = await UnusedTextAsync(db, shape, index, instance, text, current, ct);
+                Set(db, instance, text, next);
+                Warn(warnings, shape.Name + " " + label + ": " + text.Name + " \"" + current + "\" is already used, so the imported copy uses \"" + next + "\".");
+                continue;
+            }
+
+            var guid = natural.FirstOrDefault(p => p.ClrType == typeof(Guid));
+            if (guid is not null)
+            {
+                Guid created;
+                do
+                    created = Guid.NewGuid();
+                while (await UniqueTakenAsync(db, shape, index, instance, ct, guid, created));
+                Set(db, instance, guid, created);
+                Warn(warnings, shape.Name + " " + label + ": " + guid.Name + " was already used, so the imported copy received a new one.");
+            }
+        }
+    }
+
+    private static bool IsForeignKey(TableShape shape, IProperty prop) =>
+        shape.ForeignKeys.Any(fk => fk.Properties.Contains(prop));
+
+    private static bool IndexApplies(IIndex index, Func<string, object?> read)
+    {
+        var filter = index.FindAnnotation("Relational:Filter")?.Value as string;
+        if (string.IsNullOrWhiteSpace(filter))
+            return true;
+
+        var parts = filter.Split(" AND ", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        foreach (var part in parts)
+        {
+            var match = Regex.Match(
+                part,
+                @"(?:\[|""|`)?(?<col>[A-Za-z_][A-Za-z0-9_]*)(?:\]|""|`)?\s+IS\s+(?<not>NOT\s+)?NULL",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (!match.Success)
+                return false;
+            var isNull = read(match.Groups["col"].Value) is null;
+            var expectNull = !match.Groups["not"].Success;
+            if (isNull != expectNull)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static async Task<bool> UniqueTakenAsync(
+        AppDbContext db,
+        TableShape shape,
+        IIndex index,
+        object instance,
+        CancellationToken ct,
+        IProperty? overrideProp = null,
+        object? overrideValue = null)
+    {
+        object? ValueOf(IProperty prop) =>
+            overrideProp is not null && prop.Name == overrideProp.Name ? overrideValue : Read(db, instance, prop);
+
+        foreach (var entry in db.ChangeTracker.Entries())
+        {
+            if (ReferenceEquals(entry.Entity, instance))
+                continue;
+            if (entry.Metadata != shape.Type)
+                continue;
+            if (entry.State is EntityState.Detached or EntityState.Deleted)
+                continue;
+            var same = true;
+            foreach (var prop in index.Properties.OfType<IProperty>())
+            {
+                if (!ValuesEqual(ValueOf(prop), Read(db, entry.Entity, prop)))
+                {
+                    same = false;
+                    break;
+                }
+            }
+
+            if (same)
+                return true;
+        }
+
+        var param = System.Linq.Expressions.Expression.Parameter(shape.Type.ClrType, "e");
+        System.Linq.Expressions.Expression? body = null;
+        foreach (var prop in index.Properties.OfType<IProperty>())
+        {
+            var current = ConvertValue(ValueOf(prop), prop.ClrType);
+            if (current is null)
+                return false;
+            var left = EfProperty(prop, param);
+            var right = System.Linq.Expressions.Expression.Constant(current, prop.ClrType);
+            var eq = System.Linq.Expressions.Expression.Equal(left, right);
+            body = body is null ? eq : System.Linq.Expressions.Expression.AndAlso(body, eq);
+        }
+
+        if (body is null)
+            return false;
+        var query = DynamicLinq.Where(
+            DynamicLinq.AsNoTracking(DynamicLinq.Set(db, shape.Type)),
+            System.Linq.Expressions.Expression.Lambda(body, param));
+        var found = (await DynamicLinq.ToListAsync(query, ct)).FirstOrDefault();
+        return found is not null;
+    }
+
+    private static async Task<string> UnusedTextAsync(
+        AppDbContext db,
+        TableShape shape,
+        IIndex index,
+        object instance,
+        IProperty prop,
+        string current,
+        CancellationToken ct)
+    {
+        var max = prop.GetMaxLength() ?? 64;
+        var secret = prop.Name.Contains("Token", StringComparison.OrdinalIgnoreCase)
+            || prop.Name.Contains("Hash", StringComparison.OrdinalIgnoreCase)
+            || prop.Name.Contains("Secret", StringComparison.OrdinalIgnoreCase);
+        for (var n = 2; n < 1000; n++)
+        {
+            var candidate = secret
+                ? Guid.NewGuid().ToString("N")
+                : Suffixed(current, n, max);
+            if (secret && candidate.Length > max)
+                candidate = candidate[..max];
+            if (!await UniqueTakenAsync(db, shape, index, instance, ct, prop, candidate))
+                return candidate;
+        }
+
+        return secret ? Guid.NewGuid().ToString("N")[..Math.Min(max, 32)] : Suffixed(current, 1000, max);
+    }
+
+    private static string Suffixed(string current, int n, int max)
+    {
+        var suffix = "-" + n.ToString(CultureInfo.InvariantCulture);
+        var stem = current ?? "";
+        if (stem.Length + suffix.Length > max)
+            stem = stem[..Math.Max(0, max - suffix.Length)];
+        return stem + suffix;
+    }
+
+    private static bool ValuesEqual(object? left, object? right)
+    {
+        left = left is JsonElement element ? FromJson(element, element.ValueKind == JsonValueKind.Number ? typeof(long) : typeof(string)) : left;
+        if (left is null || right is null)
+            return left is null && right is null;
+        return string.Equals(Convert.ToString(left, CultureInfo.InvariantCulture), Convert.ToString(right, CultureInfo.InvariantCulture), StringComparison.Ordinal);
+    }
+
+    private static string RowLabel(AppDbContext db, TableShape shape, object instance)
+    {
+        foreach (var name in new[] { "Name", "Title", "Slug", "ContractNumber", "Username", "Email" })
+        {
+            var column = shape.Columns.FirstOrDefault(c => c.Name == name && c.ClrType == typeof(string));
+            if (column is null)
+                continue;
+            var text = Read(db, instance, column) as string;
+            if (!string.IsNullOrWhiteSpace(text))
+                return "\"" + text.Trim() + "\"";
+        }
+
+        return "";
+    }
+
+    private static async Task SaveImportAsync(AppDbContext db, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex)
+        {
+            var names = ex.Entries.Select(e => e.Metadata.ClrType.Name).Distinct().ToList();
+            var where = names.Count == 0 ? "imported rows" : string.Join(", ", names);
+            var detail = ex.InnerException?.Message ?? ex.Message;
+            throw new InvalidOperationException("Could not save " + where + ". " + detail, ex);
+        }
     }
 
     private static async Task<object?> MatchOwnedAsync(
