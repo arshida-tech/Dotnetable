@@ -8,6 +8,7 @@ using Dotnetable.Application.Interfaces;
 using Dotnetable.Domain.Entities;
 using Dotnetable.Domain.Enums;
 using Dotnetable.Infrastructure.Data;
+using Dotnetable.Infrastructure.Security;
 using Dotnetable.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -569,7 +570,7 @@ public sealed class SitePackageService : ISitePackageService
                         }
                     }
 
-                    db.Add(instance);
+                    DynamicLinq.Add(db, shape.Type, instance);
                     added.Add((row.Pk, instance));
                     if (name == nameof(FileRecord))
                         fileRows.Add((row.Pk, instance));
@@ -988,7 +989,7 @@ public sealed class SitePackageService : ISitePackageService
             if (!loaded.TryGetValue(name, out var entities))
                 continue;
             foreach (var entity in entities)
-                db.Remove(entity);
+                DynamicLinq.Remove(db, index.ByName[name].Type, entity);
             deleted += await db.SaveChangesAsync(ct);
         }
 
@@ -1458,7 +1459,7 @@ public sealed class SitePackageService : ISitePackageService
 
         foreach (var key in keys)
         {
-            var found = await db.FindAsync(shape.Type.ClrType, KeyValues(shape.Key, key), ct);
+            var found = await DynamicLinq.FindAsync(db, shape.Type, KeyValues(shape.Key, key), ct);
             if (found is not null)
                 list.Add(found);
         }
@@ -1525,15 +1526,46 @@ public sealed class SitePackageService : ISitePackageService
         || prop.GetBeforeSaveBehavior() == PropertySaveBehavior.Ignore
         || (prop.IsConcurrencyToken && prop.ValueGenerated != ValueGenerated.Never);
 
-    private static object? Read(AppDbContext db, object entity, IProperty prop) =>
-        prop.PropertyInfo is not null ? prop.PropertyInfo.GetValue(entity) : db.Entry(entity).Property(prop.Name).CurrentValue;
+    private static object? Read(AppDbContext db, object entity, IProperty prop)
+    {
+        // Join rows such as PostTags are Dictionary<string, object>. Their CLR "property" is the
+        // indexer, and GetValue without the key throws "Parameter count mismatch."
+        if (entity is IDictionary<string, object> bag)
+            return Reveal(db, bag.TryGetValue(prop.Name, out var value) ? value : null);
+        if (prop.PropertyInfo is { } info && info.GetIndexParameters().Length == 0)
+            return Reveal(db, info.GetValue(entity));
+        return Reveal(db, db.Entry(entity).Property(prop.Name).CurrentValue);
+    }
+
+    /// <summary>
+    /// Setting secrets are encrypted with the admin key from appsettings (Internal:ProtectionKey, or
+    /// Internal:SyncSecret). The package carries the clear value. Import writes that clear value
+    /// through the destination context, whose converter encrypts it with the destination key.
+    /// </summary>
+    private static object? Reveal(AppDbContext db, object? value)
+    {
+        if (value is not string text || db.SettingProtectionKey is not byte[] key)
+            return value;
+        if (!text.StartsWith(SettingProtector.Prefix, StringComparison.Ordinal))
+            return value;
+        return SettingProtector.Unprotect(text, key);
+    }
 
     private static void Set(AppDbContext db, object entity, IProperty prop, object? value)
     {
-        var typed = value is null ? null : ConvertValue(value, prop.ClrType);
-        if (prop.PropertyInfo is not null)
+        var typed = Reveal(db, value is null ? null : ConvertValue(value, prop.ClrType));
+        if (entity is IDictionary<string, object> bag)
         {
-            prop.PropertyInfo.SetValue(entity, typed);
+            if (typed is null)
+                bag.Remove(prop.Name);
+            else
+                bag[prop.Name] = typed;
+            return;
+        }
+
+        if (prop.PropertyInfo is { } info && info.GetIndexParameters().Length == 0)
+        {
+            info.SetValue(entity, typed);
             return;
         }
 
@@ -1883,6 +1915,51 @@ public sealed class SitePackageService : ISitePackageService
             foreach (var item in (System.Collections.IEnumerable)result)
                 list.Add(item);
             return list;
+        }
+
+        public static void Add(AppDbContext db, IEntityType entity, object instance)
+        {
+            if (!entity.HasSharedClrType)
+            {
+                db.Add(instance);
+                return;
+            }
+
+            var set = Set(db, entity);
+            var add = set.GetType().GetMethod(nameof(DbSet<>.Add), new[] { entity.ClrType })
+                ?? throw new MissingMethodException(set.GetType().Name, "Add");
+            add.Invoke(set, new[] { instance });
+        }
+
+        public static void Remove(AppDbContext db, IEntityType entity, object instance)
+        {
+            if (!entity.HasSharedClrType)
+            {
+                db.Remove(instance);
+                return;
+            }
+
+            var set = Set(db, entity);
+            var remove = set.GetType().GetMethod(nameof(DbSet<>.Remove), new[] { entity.ClrType })
+                ?? throw new MissingMethodException(set.GetType().Name, "Remove");
+            remove.Invoke(set, new[] { instance });
+        }
+
+        public static async Task<object?> FindAsync(AppDbContext db, IEntityType entity, object?[] keys, CancellationToken ct)
+        {
+            if (!entity.HasSharedClrType)
+                return await db.FindAsync(entity.ClrType, keys, ct).ConfigureAwait(false);
+
+            var set = Set(db, entity);
+            var method = set.GetType().GetMethods().Single(m =>
+                m.Name == nameof(DbSet<object>.FindAsync)
+                && m.GetParameters().Length == 2
+                && m.GetParameters()[0].ParameterType == typeof(object[])
+                && m.GetParameters()[1].ParameterType == typeof(CancellationToken));
+            var invoked = method.Invoke(set, new object?[] { keys, ct })!;
+            var task = (Task)invoked.GetType().GetMethod(nameof(ValueTask.AsTask))!.Invoke(invoked, null)!;
+            await task.ConfigureAwait(false);
+            return task.GetType().GetProperty("Result")!.GetValue(task);
         }
     }
 }

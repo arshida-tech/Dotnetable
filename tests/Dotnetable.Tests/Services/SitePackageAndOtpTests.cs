@@ -173,6 +173,8 @@ public class SitePackageServiceTests : IDisposable
         translation.Title.Should().Be("Hello fa");
         var comment = await db.ContentComments.AsNoTracking().SingleAsync(c => c.PostID == post.PostID && c.WebsiteID == 1);
         comment.Body.Should().Be("Nice");
+        var linked = await db.Posts.Include(p => p.Tags).SingleAsync(p => p.PostID == post.PostID);
+        linked.Tags.Should().ContainSingle(t => t.Name == "News");
 
         (await db.Posts.CountAsync(p => p.WebsiteID == 2)).Should().Be(1);
         var copied = await db.FileRecords.AsNoTracking().Where(f => f.WebsiteID == 1).OrderByDescending(f => f.FileRecordID).FirstAsync();
@@ -184,6 +186,7 @@ public class SitePackageServiceTests : IDisposable
         purged.RowsDeleted.Should().BeGreaterThan(0);
         await using var after = _db.NewContext();
         (await after.Posts.CountAsync(p => p.WebsiteID == 1)).Should().Be(0);
+        (await after.Tags.CountAsync(t => t.WebsiteID == 1)).Should().Be(0);
         (await after.ContentComments.CountAsync(c => c.WebsiteID == 1)).Should().Be(0);
         (await after.FileRecords.CountAsync(f => f.WebsiteID == 1)).Should().Be(0);
         (await after.Members.CountAsync(m => m.MemberID == 10)).Should().Be(1);
@@ -256,6 +259,7 @@ public class SitePackageServiceTests : IDisposable
             CreatedAt = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc),
             UpdatedAt = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc),
         });
+        db.Tags.Add(new Tag { TagID = 11, WebsiteID = 1, Name = "News", Slug = "news" });
         db.Posts.Add(new Post
         {
             PostID = 8, WebsiteID = 2, PostTypeID = 3, Slug = "other", Title = "Other site",
@@ -295,6 +299,7 @@ public class SitePackageServiceTests : IDisposable
             FileSizeKB = 1,
             UploadDate = new DateTime(2026, 1, 4, 0, 0, 0, DateTimeKind.Utc),
         });
+        db.Posts.Local.Single(p => p.PostID == 7).Tags.Add(db.Tags.Local.Single(t => t.TagID == 11));
         db.SaveChanges();
     }
 
