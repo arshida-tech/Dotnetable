@@ -14,6 +14,7 @@ using Dotnetable.Infrastructure.Services;
 using Dotnetable.Infrastructure.Services.Caching;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -163,6 +164,14 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IGoogleProductTaxonomyService, GoogleProductTaxonomyService>();
         services.AddScoped<ICatalogRequestService, CatalogRequestService>();
         services.AddScoped<IWebsiteContentCopyService, WebsiteContentCopyService>();
+        services.AddScoped<IAdminOtpService, AdminOtpService>();
+        services.AddScoped<ISitePackageService>(sp => new SitePackageService(
+            sp.GetRequiredService<IDbContextFactory<AppDbContext>>(),
+            sp.GetRequiredService<IMemoryCache>(),
+            sp.GetRequiredService<IFileStorageProviderRegistry>(),
+            sp.GetRequiredService<IHttpClientFactory>(),
+            sp.GetRequiredService<IConfiguration>(),
+            contentRootPath));
         services.AddScoped<IAttributeDefinitionService, AttributeDefinitionService>();
         services.AddScoped<IBrandService, BrandService>();
         services.AddScoped<IWarrantyService, WarrantyService>();

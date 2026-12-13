@@ -10,9 +10,18 @@ using Dotnetable.Application.Interfaces;
 using Dotnetable.Infrastructure.Extensions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http.Features;
 using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// A full website package (database rows plus stored files) is uploaded as one request.
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = WebsitePackageEndpoints.MaxBytes);
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = WebsitePackageEndpoints.MaxBytes;
+    options.ValueLengthLimit = int.MaxValue;
+});
 
 // Machine-local overrides (gitignored): the real connection string and secrets for this deployment.
 builder.Configuration.AddJsonFile("localsettings.json", optional: true, reloadOnChange: true);
@@ -252,6 +261,7 @@ app.MapGet("/media/download/{fileId:int}", async (
     return Results.File(stream, contentType: mime, fileDownloadName: fileName);
 }).RequireAuthorization();
 
+WebsitePackageEndpoints.Map(app);
 app.MapDotnetableHealthChecks();
 app.MapRazorPages();
 app.MapRazorComponents<Dotnetable.Admin.Components.App>()

@@ -566,7 +566,34 @@ window.DOCS_ADMIN = {
               fa: "مبدأ و مقصد را انتخاب کنید و کپی کنید. در حالت پلتفرم، کالا و دسته محصول فقط وقتی کپی می‌شوند که مقصد سایت ۱ باشد.",
             },
           ],
-          related: ["websites", "posts", "catalog-categories"],
+          related: ["websites", "posts", "catalog-categories", "website-package"],
+        },
+        {
+          id: "website-package",
+          title: { en: "Website package", fa: "بسته وب‌سایت" },
+          adminPath: "/websites/package",
+          access: { en: "Super admin / master only", fa: "فقط سوپرادمین / مستر" },
+          summary: {
+            en: "Download one website as a zip (rows and files), restore it on another Dotnetable, or delete the source data after a code is emailed to website 1's site admin.",
+            fa: "یک وب‌سایت را به صورت zip (ردیف‌ها و فایل‌ها) دانلود کنید، روی یک Dotnetable دیگر برگردانید، یا پس از ایمیل کد به ادمین سایت ۱ داده مبدأ را حذف کنید.",
+          },
+          purpose: [
+            {
+              en: "Move a whole site — posts, comments, customers, orders, members, settings, and stored files — to another domain running Dotnetable.",
+              fa: "کل یک سایت — نوشته‌ها، نظرها، مشتری‌ها، سفارش‌ها، اعضا، تنظیمات و فایل‌ها — را به دامنه دیگری که Dotnetable دارد منتقل کنید.",
+            },
+          ],
+          howTo: [
+            {
+              en: "Export downloads a zip. On the other installation, import it onto a new website or replace an existing one. The target keeps its own address.",
+              fa: "خروجی یک zip می‌دهد. در نصب دیگر آن را روی یک وب‌سایت جدید بیاورید یا داده وب‌سایت موجود را جایگزین کنید. آدرس مقصد عوض نمی‌شود.",
+            },
+            {
+              en: "Delete asks website 1's site admin for a one-time code, then removes that website's data and leaves the website record.",
+              fa: "حذف از ادمین سایت ۱ یک کد یک‌بارمصرف می‌خواهد، بعد داده آن وب‌سایت را پاک می‌کند و خود رکورد وب‌سایت می‌ماند.",
+            },
+          ],
+          related: ["websites", "website-content-copy", "media"],
         },
         {
           id: "website-ips",

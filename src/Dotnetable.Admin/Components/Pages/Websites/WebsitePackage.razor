@@ -1,0 +1,330 @@
+@page "/websites/package"
+@using global::System.Text.Json
+@attribute [Authorize(Policy = AdminPolicies.SuperAdminOnly)]
+@inject ISitePackageService Packages
+@inject IAdminOtpService Otp
+@inject IWebsiteService WebsiteService
+@inject ISnackbar Snackbar
+@inject IPageLocalizer L
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider Auth
+
+<DNPageTitle Title=@L["websites.package.title", "Website package"] />
+
+<MudStack Spacing="0" Class="mb-4">
+    <MudText Typo="Typo.h5" Class="fw-bold">@L["websites.package.title", "Website package"]</MudText>
+    <MudText Typo="Typo.body2" Color="Color.Secondary">
+        @L["websites.package.subtitle", "Download everything a website stores, restore that package on another Dotnetable, or delete the original after the copy checks out."]
+    </MudText>
+</MudStack>
+
+<MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
+    @L["websites.package.secrets", "The file contains passwords, mail settings, and storage keys. Keep it private. Importing onto a website that already has data replaces that website."]
+</MudAlert>
+
+<MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-4">
+    <MudText Typo="Typo.h6" Class="mb-3">@L["websites.package.export", "Export"]</MudText>
+    <MudGrid Spacing="2">
+        <MudItem xs="12" sm="6">
+            <MudSelect T="int" @bind-Value="_exportId" Label="@L["websites.package.site", "Website"]" Variant="Variant.Outlined">
+                @foreach (var site in _websites)
+                {
+                    <MudSelectItem T="int" Value="@site.WebsiteID">@SiteLabel(site)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" Class="d-flex align-center">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || _exportId <= 0)" OnClick="ExportAsync">
+                @L["websites.package.download", "Download package"]
+            </MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+<MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-4">
+    <MudText Typo="Typo.h6" Class="mb-3">@L["websites.package.import", "Import"]</MudText>
+    <MudGrid Spacing="2">
+        <MudItem xs="12">
+            <MudSwitch @bind-Value="_createNew" Color="Color.Primary" Label="@L["websites.package.create", "Create a new website from the package"]" />
+        </MudItem>
+        @if (_createNew)
+        {
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_newTrade" Label="@L["websites.package.trade", "Website name"]" Variant="Variant.Outlined" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudTextField @bind-Value="_newAddress" Label="@L["websites.package.address", "Website address"]" Variant="Variant.Outlined" />
+            </MudItem>
+        }
+        else
+        {
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int" @bind-Value="_importId" Label="@L["websites.package.target", "Target website"]" Variant="Variant.Outlined">
+                    @foreach (var site in _websites)
+                    {
+                        <MudSelectItem T="int" Value="@site.WebsiteID">@SiteLabel(site)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="12" Class="d-flex align-center">
+                <MudSwitch @bind-Value="_replace" Color="Color.Warning" Label="@L["websites.package.replace", "Replace the target website's data"]" />
+            </MudItem>
+        }
+        <MudItem xs="12">
+            <InputFile id="sitePackageFile" OnChange="OnFile" />
+        </MudItem>
+        <MudItem xs="12">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="ImportAsync">
+                @L["websites.package.importRun", "Import package"]
+            </MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+<MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-4">
+    <MudText Typo="Typo.h6" Class="mb-1">@L["websites.package.purge", "Delete website data"]</MudText>
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+        @L["websites.package.purgeHelp", "Removes posts, files, customers, orders, members, and settings for the selected website. The website record stays. A code is emailed to the site admins of website 1. If you are deleting your own site, your sign-in is kept."]
+    </MudText>
+    <MudGrid Spacing="2">
+        <MudItem xs="12" sm="6">
+            <MudSelect T="int" Value="_purgeId" ValueChanged="OnPurgeSite" Label="@L["websites.package.site", "Website"]" Variant="Variant.Outlined">
+                @foreach (var site in _websites)
+                {
+                    <MudSelectItem T="int" Value="@site.WebsiteID">@SiteLabel(site)</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <MudTextField @bind-Value="_confirmName" Label="@L["websites.package.typeName", "Type the website name to confirm"]" Variant="Variant.Outlined" />
+        </MudItem>
+        <MudItem xs="12" Class="d-flex align-center gap-2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@(_busy || _purgeId <= 0)" OnClick="SendCodeAsync">
+                @L["websites.package.sendCode", "Email a confirmation code"]
+            </MudButton>
+            @if (!string.IsNullOrWhiteSpace(_sentTo))
+            {
+                <MudText Typo="Typo.body2">@_sentTo</MudText>
+            }
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudTextField @bind-Value="_code" Label="@L["websites.package.code", "Confirmation code"]" Variant="Variant.Outlined" MaxLength="6" />
+        </MudItem>
+        <MudItem xs="12">
+            <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@(_busy || string.IsNullOrWhiteSpace(_challengeId))" OnClick="PurgeAsync">
+                @L["websites.package.purgeRun", "Delete this website's data"]
+            </MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (_lines.Count > 0)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+        @foreach (var line in _lines)
+        {
+            <div>@line</div>
+        }
+    </MudAlert>
+}
+
+@code {
+    private bool _busy;
+    private bool _createNew;
+    private bool _replace;
+    private int _exportId;
+    private int _importId;
+    private int _purgeId;
+    private int _memberId;
+    private string _newTrade = "";
+    private string _newAddress = "";
+    private string _confirmName = "";
+    private string _code = "";
+    private string _challengeId = "";
+    private string _sentTo = "";
+    private string? _fileName;
+    private List<Website> _websites = new();
+    private readonly List<string> _lines = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await L.EnsureLoadedAsync();
+        var user = (await Auth.GetAuthenticationStateAsync()).User;
+        int.TryParse(user.FindFirst(AdminClaimTypes.MemberId)?.Value, out _memberId);
+        _websites = (await WebsiteService.GetAllAsync()).OrderBy(w => w.WebsiteID).ToList();
+        if (_websites.Count > 0)
+        {
+            _exportId = _websites[0].WebsiteID;
+            _importId = _websites.Count > 1 ? _websites[1].WebsiteID : _websites[0].WebsiteID;
+            _purgeId = _exportId;
+        }
+    }
+
+    private void OnFile(InputFileChangeEventArgs args) => _fileName = args.File?.Name;
+
+    private void OnPurgeSite(int id)
+    {
+        _purgeId = id;
+        _challengeId = "";
+        _sentTo = "";
+    }
+
+    private async Task ExportAsync()
+    {
+        _busy = true;
+        _lines.Clear();
+        try
+        {
+            var result = await Packages.ExportAsync(_exportId);
+            foreach (var warning in result.Warnings)
+                _lines.Add(warning);
+            _lines.Add(string.Format(L["websites.package.exportDone", "Package ready. {0} rows, {1} files, {2} bytes."], result.EntityRows, result.FilesPacked, result.Bytes));
+            await JS.InvokeVoidAsync("dotnetableFile.downloadUrl", "/websites/package/download/" + result.Token, result.FileName);
+            Snackbar.Add(L["websites.package.exportOk", "Download started."], Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task ImportAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_fileName))
+        {
+            Snackbar.Add(L["websites.package.needFile", "Choose a package file."], Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        _lines.Clear();
+        try
+        {
+            var fields = new Dictionary<string, string>
+            {
+                ["websiteId"] = _importId.ToString(),
+                ["createNew"] = _createNew ? "true" : "false",
+                ["replace"] = _replace ? "true" : "false",
+                ["newTradeName"] = _newTrade ?? "",
+                ["newWebsiteAddress"] = _newAddress ?? "",
+            };
+            var response = await JS.InvokeAsync<PackageUploadResponse>("dotnetableFile.uploadSitePackage", "/websites/package/import", "sitePackageFile", fields);
+            var body = response.Body ?? "";
+            using var doc = string.IsNullOrWhiteSpace(body) ? null : JsonDocument.Parse(body);
+            var message = doc is null ? body : doc.RootElement.TryGetProperty("message", out var msg) ? msg.GetString() ?? body : body;
+            if (doc is not null && doc.RootElement.TryGetProperty("warnings", out var warnings) && warnings.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var warning in warnings.EnumerateArray())
+                    _lines.Add(warning.GetString() ?? "");
+            }
+
+            if (!response.Ok)
+            {
+                Snackbar.Add(string.IsNullOrWhiteSpace(message) ? L["websites.package.importFailed", "Import failed."] : message, Severity.Error);
+                return;
+            }
+
+            _lines.Insert(0, message ?? "");
+            Snackbar.Add(message ?? L["websites.package.importOk", "Import finished."], Severity.Success);
+            _websites = (await WebsiteService.GetAllAsync()).OrderBy(w => w.WebsiteID).ToList();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task SendCodeAsync()
+    {
+        var site = _websites.FirstOrDefault(w => w.WebsiteID == _purgeId);
+        if (site is null)
+            return;
+        _busy = true;
+        try
+        {
+            var challenge = await Otp.SendAsync(new AdminOtpSendRequest(
+                AdminOtpPurposes.SitePackagePurge,
+                AdminOtpAudience.MasterSiteAdmin,
+                site.WebsiteID,
+                "Delete website data",
+                site.TradeName + " (" + site.WebsiteAddress + ")"));
+            _challengeId = challenge.ChallengeId;
+            _sentTo = (challenge.NewlySent
+                ? L["websites.package.sent", "Code sent to "]
+                : L["websites.package.sentWait", "A code is already waiting at "])
+                + string.Join(", ", challenge.SentTo.Select(Mask));
+            Snackbar.Add(_sentTo, Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task PurgeAsync()
+    {
+        var site = _websites.FirstOrDefault(w => w.WebsiteID == _purgeId);
+        if (site is null)
+            return;
+        if (!string.Equals(_confirmName.Trim(), site.TradeName.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            Snackbar.Add(L["websites.package.nameMismatch", "Type the website name exactly before deleting."], Severity.Warning);
+            return;
+        }
+
+        _busy = true;
+        _lines.Clear();
+        try
+        {
+            var check = await Otp.VerifyAsync(_challengeId, _code, AdminOtpPurposes.SitePackagePurge, site.WebsiteID);
+            if (check.Status != AdminOtpVerifyStatus.Valid)
+            {
+                Snackbar.Add(CodeMessage(check.Status), Severity.Error);
+                if (check.Status is AdminOtpVerifyStatus.Expired or AdminOtpVerifyStatus.TooManyAttempts or AdminOtpVerifyStatus.NotFound)
+                    _challengeId = "";
+                return;
+            }
+
+            var result = await Packages.PurgeAsync(site.WebsiteID, _memberId);
+            foreach (var warning in result.Warnings)
+                _lines.Add(warning);
+            _lines.Add(string.Format(L["websites.package.purgeDone", "Deleted {0} rows and {1} stored files. The website record was kept."], result.RowsDeleted, result.FilesDeleted));
+            _challengeId = "";
+            _code = "";
+            Snackbar.Add(L["websites.package.purgeOk", "Website data deleted."], Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private string CodeMessage(AdminOtpVerifyStatus status) => status switch
+    {
+        AdminOtpVerifyStatus.Expired => L["websites.package.codeExpired", "That code has expired. Send a new one."],
+        AdminOtpVerifyStatus.TooManyAttempts => L["websites.package.codeLocked", "Too many attempts. Send a new code."],
+        AdminOtpVerifyStatus.NotFound => L["websites.package.codeMissing", "Send a confirmation code first."],
+        _ => L["websites.package.codeWrong", "That code is not correct."],
+    };
+
+    private static string SiteLabel(Website site) => site.WebsiteID + " — " + site.TradeName;
+
+    private static string Mask(string email)
+    {
+        var at = email.IndexOf('@');
+        if (at <= 1)
+            return "***";
+        return email[0] + "***" + email[at..];
+    }
+
+    private sealed class PackageUploadResponse
+    {
+        public bool Ok { get; set; }
+        public int Status { get; set; }
+        public string? Body { get; set; }
+    }
+}

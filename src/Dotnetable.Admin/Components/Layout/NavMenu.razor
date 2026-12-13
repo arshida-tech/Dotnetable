@@ -119,6 +119,9 @@
                     <MudNavLink Href="/websites/copy-content" Icon="@Icons.Material.Filled.ContentCopy">
                         @L["websites.copy.title", "Copy website content"]
                     </MudNavLink>
+                    <MudNavLink Href="/websites/package" Icon="@Icons.Material.Filled.Archive">
+                        @L["websites.package.title", "Website package"]
+                    </MudNavLink>
                 </AuthorizeView>
                 <AuthorizeView Policy="@AdminPolicies.WebsiteProfileAccess" Context="wsp">
                     <MudNavLink Href="/website/profile" Icon="@Icons.Material.Filled.Storefront">

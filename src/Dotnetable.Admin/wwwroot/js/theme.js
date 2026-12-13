@@ -116,5 +116,28 @@ window.dotnetableFile = {
             // Last resort: navigate the top window (still usually downloads with attachment header).
             try { window.location.assign(url); } catch (_) { /* ignore */ }
         }
+    },
+
+    // Posts a file chosen in #inputId. The bytes stay in the browser; they are not pushed through the Blazor circuit.
+    uploadSitePackage: async function (url, inputId, fields) {
+        var input = document.getElementById(inputId);
+        if (!input || !input.files || !input.files.length)
+            return { ok: false, status: 0, body: '{"message":"Choose a package file."}' };
+        var fd = new FormData();
+        fd.append('package', input.files[0], input.files[0].name);
+        if (fields) {
+            Object.keys(fields).forEach(function (key) {
+                var value = fields[key];
+                fd.append(key, value == null ? '' : String(value));
+            });
+        }
+        try {
+            var res = await fetch(url, { method: 'POST', body: fd, credentials: 'same-origin' });
+            var body = await res.text();
+            return { ok: res.ok, status: res.status, body: body };
+        } catch (e) {
+            var message = e && e.message ? e.message : 'Upload failed.';
+            return { ok: false, status: 0, body: JSON.stringify({ message: message }) };
+        }
     }
 };
