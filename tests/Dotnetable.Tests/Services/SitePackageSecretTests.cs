@@ -77,7 +77,7 @@ public class SitePackageSecretTests
 
         await using (var stream = new MemoryStream(bytes))
         {
-            var imported = await Service(destination.Options).ImportAsync(stream);
+            var imported = await Service(destination.Options).ImportAsync(stream, createWebsite: true, targetWebsiteId: null);
             imported.CreatedWebsite.Should().BeTrue();
         }
 

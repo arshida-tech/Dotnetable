@@ -585,8 +585,8 @@ window.DOCS_ADMIN = {
           ],
           howTo: [
             {
-              en: "Export downloads a zip. Import adds those rows to the website that already uses the packaged address. When that address is missing, the website is created with the same name, address, and settings, then every row is imported. Passwords and gateway secrets that were encrypted with the source admin key travel in the clear and are encrypted again with the destination admin key.",
-              fa: "خروجی یک zip می‌دهد. ایمپورت ردیف‌ها را به وب‌سایتی که همان آدرس را دارد اضافه می‌کند. اگر آن آدرس نباشد، وب‌سایت با همان نام، آدرس و تنظیمات ساخته می‌شود و بعد همه ردیف‌ها وارد می‌شوند. رمزها و secret درگاه‌ها که با کلید ادمین مبدأ رمز شده‌اند در بسته به‌صورت متن ساده می‌آیند و با کلید ادمین مقصد دوباره رمز می‌شوند.",
+              en: "Export downloads a zip. Choose the website that receives the rows; its name and address stay as they are and the packaged data is added. Turn on Create a new website to add a site with the packaged name, address, and settings. Passwords and gateway secrets travel in the clear and are encrypted again with the destination admin key.",
+              fa: "خروجی یک zip می‌دهد. وب‌سایتی را که باید ردیف‌ها را بگیرد انتخاب کنید؛ نام و آدرسش همان می‌ماند و داده بسته به آن اضافه می‌شود. با ساخت وب‌سایت جدید، سایتی با نام، آدرس و تنظیمات بسته ساخته می‌شود. رمزها و secret درگاه‌ها در بسته متن ساده هستند و با کلید ادمین مقصد دوباره رمز می‌شوند.",
             },
             {
               en: "Delete asks website 1's site admin for a one-time code, then removes that website's data and leaves the website record.",

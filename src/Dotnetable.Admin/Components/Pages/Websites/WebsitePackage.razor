@@ -14,12 +14,12 @@
 <MudStack Spacing="0" Class="mb-4">
     <MudText Typo="Typo.h5" Class="fw-bold">@L["websites.package.title", "Website package"]</MudText>
     <MudText Typo="Typo.body2" Color="Color.Secondary">
-        @L["websites.package.subtitle", "Download everything a website stores, add that package to the same address or create the website when it is missing, or delete the original after the copy checks out."]
+        @L["websites.package.subtitle", "Download everything a website stores, add that package to a website you choose or create a new website from it, or delete the original after the copy checks out."]
     </MudText>
 </MudStack>
 
 <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
-    @L["websites.package.secrets", "The file contains passwords, mail settings, and storage keys. Keep it private. Import adds the rows to the website with the same address, or creates that website when the address is new."]
+    @L["websites.package.secrets", "The file contains passwords, mail settings, and storage keys. Keep it private. Choose the website that receives the rows, or create a new website from the package."]
 </MudAlert>
 
 <MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-4">
@@ -44,14 +44,28 @@
 <MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-4">
     <MudText Typo="Typo.h6" Class="mb-1">@L["websites.package.import", "Import"]</MudText>
     <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
-        @L["websites.package.importHelp", "If a website with the packaged address already exists, the rows are added to it. If that address is missing, the website is created with the same name, address, and settings, then every row is imported."]
+        @L["websites.package.importHelp", "Choose the website that receives these rows. That website keeps its name and address, and the packaged data is added to it. Turn on Create a new website to add a site with the packaged name, address, and settings, then import every row into it."]
     </MudText>
     <MudGrid Spacing="2">
         <MudItem xs="12">
             <InputFile id="sitePackageFile" OnChange="OnFile" />
         </MudItem>
         <MudItem xs="12">
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="ImportAsync">
+            <MudSwitch @bind-Value="_createWebsite" Color="Color.Primary" Label="@L["websites.package.createSite", "Create a new website"]" />
+        </MudItem>
+        @if (!_createWebsite)
+        {
+            <MudItem xs="12" sm="6">
+                <MudSelect T="int" @bind-Value="_importId" Label="@L["websites.package.importTarget", "Add the data to"]" Variant="Variant.Outlined">
+                    @foreach (var site in _websites)
+                    {
+                        <MudSelectItem T="int" Value="@site.WebsiteID">@SiteLabel(site)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+        }
+        <MudItem xs="12">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || (!_createWebsite && _importId <= 0))" OnClick="ImportAsync">
                 @L["websites.package.importRun", "Import package"]
             </MudButton>
         </MudItem>
@@ -107,7 +121,9 @@
 
 @code {
     private bool _busy;
+    private bool _createWebsite;
     private int _exportId;
+    private int _importId;
     private int _purgeId;
     private int _memberId;
     private string _confirmName = "";
@@ -172,7 +188,10 @@
         _lines.Clear();
         try
         {
-            var response = await JS.InvokeAsync<PackageUploadResponse>("dotnetableFile.uploadSitePackage", "/websites/package/import", "sitePackageFile", null);
+            object fields = _createWebsite
+                ? new Dictionary<string, object> { ["createWebsite"] = true }
+                : new Dictionary<string, object> { ["createWebsite"] = false, ["targetWebsiteId"] = _importId };
+            var response = await JS.InvokeAsync<PackageUploadResponse>("dotnetableFile.uploadSitePackage", "/websites/package/import", "sitePackageFile", fields);
             var body = response.Body ?? "";
             using var doc = string.IsNullOrWhiteSpace(body) ? null : JsonDocument.Parse(body);
             var message = doc is null ? body : doc.RootElement.TryGetProperty("message", out var msg) ? msg.GetString() ?? body : body;

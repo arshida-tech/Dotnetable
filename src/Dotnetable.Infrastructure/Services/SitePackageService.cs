@@ -139,7 +139,7 @@ public sealed class SitePackageService : ISitePackageService
         return File.Exists(ticket.PhysicalPath) ? ticket : null;
     }
 
-    public async Task<SitePackageImportResult> ImportAsync(Stream package, CancellationToken ct = default)
+    public async Task<SitePackageImportResult> ImportAsync(Stream package, bool createWebsite, int? targetWebsiteId, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(package);
         var temp = Path.Combine(Path.GetTempPath(), "dotnetable-site-in-" + Guid.NewGuid().ToString("N") + ".zip");
@@ -159,24 +159,45 @@ public sealed class SitePackageService : ISitePackageService
             db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
             var index = ModelIndex.Build(db.Model);
             var rows = ReadRows(zip, index);
-            var warnings = new List<string>();
             var adopted = AdoptedWebsiteIds(index, rows, sourceWebsiteId);
-            var address = PackageWebsiteAddress(rows, sourceWebsiteId);
-            var existing = (await db.Websites.AsNoTracking().ToListAsync(ct))
-                .FirstOrDefault(w => string.Equals(w.WebsiteAddress.Trim(), address, StringComparison.OrdinalIgnoreCase));
 
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            var target = await InsertSharedAndWebsiteAsync(
-                db, index, rows, sourceWebsiteId, adopted, create: existing is null, existing, warnings, ct);
-            var filesRestored = await RestoreFilesAsync(db, zip, index, rows, target.WebsiteID, warnings, ct);
-            await tx.CommitAsync(ct);
-            return new SitePackageImportResult(
-                target.WebsiteID,
-                target.WebsiteAddress,
-                rows.Sum(p => p.Value.Count(r => !r.Shared)),
-                filesRestored,
-                warnings,
-                existing is null);
+            Website? existing = null;
+            var addressTaken = false;
+            if (createWebsite)
+            {
+                var address = PackageWebsiteAddress(rows, sourceWebsiteId);
+                var addresses = await db.Websites.AsNoTracking().Select(w => w.WebsiteAddress).ToListAsync(ct);
+                addressTaken = addresses.Any(a => string.Equals((a ?? "").Trim(), address, StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                if (targetWebsiteId is not int chosen || chosen <= 0)
+                    throw new InvalidOperationException("Choose a website to import into.");
+                existing = await db.Websites.AsNoTracking().FirstOrDefaultAsync(w => w.WebsiteID == chosen, ct)
+                    ?? throw new InvalidOperationException("Website was not found.");
+            }
+
+            // EnableRetryOnFailure rejects a transaction started outside the execution strategy.
+            var strategy = db.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync(async token =>
+            {
+                var warnings = new List<string>();
+                if (addressTaken)
+                    Warn(warnings, "Another website already uses this address. The new website was still created.");
+                db.ChangeTracker.Clear();
+                await using var tx = await db.Database.BeginTransactionAsync(token);
+                var target = await InsertSharedAndWebsiteAsync(
+                    db, index, rows, sourceWebsiteId, adopted, createWebsite, existing, warnings, token);
+                var filesRestored = await RestoreFilesAsync(db, zip, index, rows, target.WebsiteID, warnings, token);
+                await tx.CommitAsync(token);
+                return new SitePackageImportResult(
+                    target.WebsiteID,
+                    target.WebsiteAddress,
+                    rows.Sum(p => p.Value.Count(r => !r.Shared)),
+                    filesRestored,
+                    warnings,
+                    createWebsite);
+            }, ct);
         }
         finally
         {
@@ -197,9 +218,16 @@ public sealed class SitePackageService : ISitePackageService
 
         var warnings = new List<string>();
         var jobs = new List<BlobJob>();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var deleted = await DeleteOwnedAsync(db, index, websiteId, keepMemberId, jobs, deleteFiles: false, ct);
-        await tx.CommitAsync(ct);
+        var strategy = db.Database.CreateExecutionStrategy();
+        var deleted = await strategy.ExecuteAsync(async token =>
+        {
+            jobs = new List<BlobJob>();
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(token);
+            var count = await DeleteOwnedAsync(db, index, websiteId, keepMemberId, jobs, deleteFiles: false, token);
+            await tx.CommitAsync(token);
+            return count;
+        }, ct);
         var files = await DeleteBlobJobsAsync(jobs, warnings, ct);
         return new SitePackagePurgeResult(websiteId, deleted, files, warnings);
     }

@@ -153,7 +153,7 @@ public class SitePackageServiceTests : IDisposable
 
         await using (var stream = File.OpenRead(ticket!.PhysicalPath))
         {
-            var imported = await _packages.ImportAsync(stream);
+            var imported = await _packages.ImportAsync(stream, createWebsite: false, targetWebsiteId: 1);
             imported.CreatedWebsite.Should().BeFalse();
             imported.TargetWebsiteId.Should().Be(1);
             imported.TargetAddress.Should().Be("one.example");
@@ -209,7 +209,7 @@ public class SitePackageServiceTests : IDisposable
 
         SitePackageImportResult imported;
         await using (var stream = File.OpenRead(ticket!.PhysicalPath))
-            imported = await _packages.ImportAsync(stream);
+            imported = await _packages.ImportAsync(stream, createWebsite: true, targetWebsiteId: null);
 
         imported.CreatedWebsite.Should().BeTrue();
         imported.TargetAddress.Should().Be("one.example");
@@ -229,6 +229,28 @@ public class SitePackageServiceTests : IDisposable
         (await check.Members.CountAsync(m => m.WebsiteID == created.WebsiteID && m.Username == "editor")).Should().Be(1);
         var file = await check.FileRecords.AsNoTracking().SingleAsync(f => f.WebsiteID == created.WebsiteID);
         File.ReadAllText(Path.Combine(_root, created.WebsiteID.ToString(), file.StoredFileName)).Should().Be("hello-file");
+    }
+
+    [Fact]
+    public async Task Import_Adds_Rows_To_The_Chosen_Website()
+    {
+        var exported = await _packages.ExportAsync(1);
+        var ticket = _packages.OpenDownload(exported.Token);
+        SitePackageImportResult imported;
+        await using (var stream = File.OpenRead(ticket!.PhysicalPath))
+            imported = await _packages.ImportAsync(stream, createWebsite: false, targetWebsiteId: 2);
+
+        imported.CreatedWebsite.Should().BeFalse();
+        imported.TargetWebsiteId.Should().Be(2);
+        imported.TargetAddress.Should().Be("two.example");
+
+        await using var check = _db.NewContext();
+        var site = await check.Websites.AsNoTracking().SingleAsync(w => w.WebsiteID == 2);
+        site.TradeName.Should().Be("Two");
+        site.WebsiteAddress.Should().Be("two.example");
+        (await check.Posts.CountAsync(p => p.WebsiteID == 1 && p.Title == "Hello post")).Should().Be(1);
+        (await check.Posts.CountAsync(p => p.WebsiteID == 2 && p.Title == "Hello post")).Should().Be(1);
+        (await check.Posts.CountAsync(p => p.WebsiteID == 2 && p.Title == "Other site")).Should().Be(1);
     }
 
     public void Dispose()

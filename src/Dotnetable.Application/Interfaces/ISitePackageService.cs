@@ -12,11 +12,11 @@ public interface ISitePackageService
     SitePackageDownload? OpenDownload(string token);
 
     /// <summary>
-    /// Adds the package to the website that already uses the packaged address.
-    /// When that address is not on this server, creates the website with the packaged
-    /// name, address, and settings, then imports every row.
+    /// Adds the package rows to <paramref name="targetWebsiteId"/> when <paramref name="createWebsite"/> is false.
+    /// When <paramref name="createWebsite"/> is true, creates a website from the packaged name, address,
+    /// and settings, then imports every row into that new website.
     /// </summary>
-    Task<SitePackageImportResult> ImportAsync(Stream package, CancellationToken ct = default);
+    Task<SitePackageImportResult> ImportAsync(Stream package, bool createWebsite, int? targetWebsiteId, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes the website's own rows and stored files. The website record stays.

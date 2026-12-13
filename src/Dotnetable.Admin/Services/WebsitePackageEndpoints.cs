@@ -36,15 +36,20 @@ public static class WebsitePackageEndpoints
             if (file is null || file.Length == 0)
                 return Results.BadRequest(new { message = "Choose a package file." });
 
+            var createWebsite = IsTrue(form["createWebsite"]);
+            int? targetWebsiteId = int.TryParse(form["targetWebsiteId"], out var chosen) && chosen > 0 ? chosen : null;
+            if (!createWebsite && targetWebsiteId is null)
+                return Results.BadRequest(new { message = "Choose the website that should receive this package." });
+
             try
             {
                 await using var stream = file.OpenReadStream();
-                var result = await packages.ImportAsync(stream, ct);
+                var result = await packages.ImportAsync(stream, createWebsite, targetWebsiteId, ct);
                 return Results.Json(new
                 {
                     message = result.CreatedWebsite
                         ? "Created the website from the package and imported its data."
-                        : "Added the package to the website that already uses this address.",
+                        : "Added the package to " + result.TargetAddress + ".",
                     result.TargetWebsiteId,
                     result.TargetAddress,
                     result.EntityRows,
@@ -59,4 +64,7 @@ public static class WebsitePackageEndpoints
             }
         }).RequireAuthorization(AdminPolicies.SuperAdminOnly).DisableAntiforgery();
     }
+
+    private static bool IsTrue(string? value) =>
+        string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) || value == "1";
 }
