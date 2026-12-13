@@ -14,12 +14,12 @@
 <MudStack Spacing="0" Class="mb-4">
     <MudText Typo="Typo.h5" Class="fw-bold">@L["websites.package.title", "Website package"]</MudText>
     <MudText Typo="Typo.body2" Color="Color.Secondary">
-        @L["websites.package.subtitle", "Download everything a website stores, restore that package on another Dotnetable, or delete the original after the copy checks out."]
+        @L["websites.package.subtitle", "Download everything a website stores, add that package to the same address or create the website when it is missing, or delete the original after the copy checks out."]
     </MudText>
 </MudStack>
 
 <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
-    @L["websites.package.secrets", "The file contains passwords, mail settings, and storage keys. Keep it private. Importing onto a website that already has data replaces that website."]
+    @L["websites.package.secrets", "The file contains passwords, mail settings, and storage keys. Keep it private. Import adds the rows to the website with the same address, or creates that website when the address is new."]
 </MudAlert>
 
 <MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-4">
@@ -42,34 +42,11 @@
 </MudPaper>
 
 <MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-4">
-    <MudText Typo="Typo.h6" Class="mb-3">@L["websites.package.import", "Import"]</MudText>
+    <MudText Typo="Typo.h6" Class="mb-1">@L["websites.package.import", "Import"]</MudText>
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+        @L["websites.package.importHelp", "If a website with the packaged address already exists, the rows are added to it. If that address is missing, the website is created with the same name, address, and settings, then every row is imported."]
+    </MudText>
     <MudGrid Spacing="2">
-        <MudItem xs="12">
-            <MudSwitch @bind-Value="_createNew" Color="Color.Primary" Label="@L["websites.package.create", "Create a new website from the package"]" />
-        </MudItem>
-        @if (_createNew)
-        {
-            <MudItem xs="12" sm="6">
-                <MudTextField @bind-Value="_newTrade" Label="@L["websites.package.trade", "Website name"]" Variant="Variant.Outlined" />
-            </MudItem>
-            <MudItem xs="12" sm="6">
-                <MudTextField @bind-Value="_newAddress" Label="@L["websites.package.address", "Website address"]" Variant="Variant.Outlined" />
-            </MudItem>
-        }
-        else
-        {
-            <MudItem xs="12" sm="6">
-                <MudSelect T="int" @bind-Value="_importId" Label="@L["websites.package.target", "Target website"]" Variant="Variant.Outlined">
-                    @foreach (var site in _websites)
-                    {
-                        <MudSelectItem T="int" Value="@site.WebsiteID">@SiteLabel(site)</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" Class="d-flex align-center">
-                <MudSwitch @bind-Value="_replace" Color="Color.Warning" Label="@L["websites.package.replace", "Replace the target website's data"]" />
-            </MudItem>
-        }
         <MudItem xs="12">
             <InputFile id="sitePackageFile" OnChange="OnFile" />
         </MudItem>
@@ -130,14 +107,9 @@
 
 @code {
     private bool _busy;
-    private bool _createNew;
-    private bool _replace;
     private int _exportId;
-    private int _importId;
     private int _purgeId;
     private int _memberId;
-    private string _newTrade = "";
-    private string _newAddress = "";
     private string _confirmName = "";
     private string _code = "";
     private string _challengeId = "";
@@ -155,7 +127,6 @@
         if (_websites.Count > 0)
         {
             _exportId = _websites[0].WebsiteID;
-            _importId = _websites.Count > 1 ? _websites[1].WebsiteID : _websites[0].WebsiteID;
             _purgeId = _exportId;
         }
     }
@@ -201,15 +172,7 @@
         _lines.Clear();
         try
         {
-            var fields = new Dictionary<string, string>
-            {
-                ["websiteId"] = _importId.ToString(),
-                ["createNew"] = _createNew ? "true" : "false",
-                ["replace"] = _replace ? "true" : "false",
-                ["newTradeName"] = _newTrade ?? "",
-                ["newWebsiteAddress"] = _newAddress ?? "",
-            };
-            var response = await JS.InvokeAsync<PackageUploadResponse>("dotnetableFile.uploadSitePackage", "/websites/package/import", "sitePackageFile", fields);
+            var response = await JS.InvokeAsync<PackageUploadResponse>("dotnetableFile.uploadSitePackage", "/websites/package/import", "sitePackageFile", null);
             var body = response.Body ?? "";
             using var doc = string.IsNullOrWhiteSpace(body) ? null : JsonDocument.Parse(body);
             var message = doc is null ? body : doc.RootElement.TryGetProperty("message", out var msg) ? msg.GetString() ?? body : body;

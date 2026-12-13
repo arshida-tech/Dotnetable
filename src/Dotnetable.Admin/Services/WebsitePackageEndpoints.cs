@@ -36,26 +36,21 @@ public static class WebsitePackageEndpoints
             if (file is null || file.Length == 0)
                 return Results.BadRequest(new { message = "Choose a package file." });
 
-            var createNew = string.Equals(form["createNew"], "true", StringComparison.OrdinalIgnoreCase);
-            int.TryParse(form["websiteId"], out var websiteId);
-            var replace = string.Equals(form["replace"], "true", StringComparison.OrdinalIgnoreCase);
             try
             {
                 await using var stream = file.OpenReadStream();
-                var result = await packages.ImportAsync(new SitePackageImportRequest(
-                    websiteId,
-                    createNew,
-                    form["newTradeName"],
-                    form["newWebsiteAddress"],
-                    replace), stream, ct);
+                var result = await packages.ImportAsync(stream, ct);
                 return Results.Json(new
                 {
-                    message = "Import finished.",
+                    message = result.CreatedWebsite
+                        ? "Created the website from the package and imported its data."
+                        : "Added the package to the website that already uses this address.",
                     result.TargetWebsiteId,
                     result.TargetAddress,
                     result.EntityRows,
                     result.FilesRestored,
                     result.Warnings,
+                    result.CreatedWebsite,
                 });
             }
             catch (Exception ex)

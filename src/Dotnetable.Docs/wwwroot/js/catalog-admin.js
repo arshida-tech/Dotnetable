@@ -585,8 +585,8 @@ window.DOCS_ADMIN = {
           ],
           howTo: [
             {
-              en: "Export downloads a zip. On the other installation, import it onto a new website or replace an existing one. The target keeps its own address.",
-              fa: "خروجی یک zip می‌دهد. در نصب دیگر آن را روی یک وب‌سایت جدید بیاورید یا داده وب‌سایت موجود را جایگزین کنید. آدرس مقصد عوض نمی‌شود.",
+              en: "Export downloads a zip. Import adds those rows to the website that already uses the packaged address. When that address is missing, the website is created with the same name, address, and settings, then every row is imported.",
+              fa: "خروجی یک zip می‌دهد. ایمپورت ردیف‌ها را به وب‌سایتی که همان آدرس را دارد اضافه می‌کند. اگر آن آدرس نباشد، وب‌سایت با همان نام، آدرس و تنظیمات ساخته می‌شود و بعد همه ردیف‌ها وارد می‌شوند.",
             },
             {
               en: "Delete asks website 1's site admin for a one-time code, then removes that website's data and leaves the website record.",
@@ -3509,8 +3509,8 @@ window.DOCS_ADMIN = {
               fa: "گیرندگان را اضافه کنید: کارکنان و مشتریان را با نام، ایمیل یا موبایل جستجو کنید؛ نشانی‌های دیگر را هر کدام در یک خط بنویسید (شماره‌هایی که با + شروع می‌شوند کد کشور خودشان را نگه می‌دارند)؛ یا **همه کارکنان فعال** / **همه مشتریان فعال** را انتخاب کنید.",
             },
             {
-              en: "Write the text. `{name}` is replaced with each recipient's name. For SMS the counter shows how many parts the message will cost.",
-              fa: "متن را بنویسید. `{name}` با نام هر گیرنده جایگزین می‌شود. برای پیامک، شمارنده تعداد بخش‌های پیامک را نشان می‌دهد.",
+              en: "Write the text. `{name}` is replaced with each recipient's name. On email, **Text is HTML** switches the box to the rich editor and sends HTML. SMS, WhatsApp and in-app stay plain text. For SMS the counter shows how many parts the message will cost.",
+              fa: "متن را بنویسید. `{name}` با نام هر گیرنده جایگزین می‌شود. در ایمیل، **متن HTML است** جعبه را به ویرایشگر غنی تبدیل می‌کند و HTML می‌فرستد. پیامک، واتس‌اپ و پیام درون‌سیستمی متن ساده می‌مانند. برای پیامک، شمارنده تعداد بخش‌های پیامک را نشان می‌دهد.",
             },
             {
               en: "Press **Send** and confirm. The result shows how many were sent, failed, or skipped because the person has no address for that channel.",

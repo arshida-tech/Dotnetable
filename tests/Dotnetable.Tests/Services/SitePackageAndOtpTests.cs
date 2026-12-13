@@ -153,30 +153,30 @@ public class SitePackageServiceTests : IDisposable
 
         await using (var stream = File.OpenRead(ticket!.PhysicalPath))
         {
-            var imported = await _packages.ImportAsync(new SitePackageImportRequest(2, false, null, null, true), stream);
-            imported.TargetWebsiteId.Should().Be(2);
-            imported.TargetAddress.Should().Be("two.example");
+            var imported = await _packages.ImportAsync(stream);
+            imported.CreatedWebsite.Should().BeFalse();
+            imported.TargetWebsiteId.Should().Be(1);
+            imported.TargetAddress.Should().Be("one.example");
             imported.FilesRestored.Should().BeGreaterThan(0);
         }
 
         await using var db = _db.NewContext();
-        var site = await db.Websites.AsNoTracking().SingleAsync(w => w.WebsiteID == 2);
-        site.WebsiteAddress.Should().Be("two.example");
-        site.AuthCode.Should().NotBe(Guid.Empty);
+        var site = await db.Websites.AsNoTracking().SingleAsync(w => w.WebsiteID == 1);
+        site.WebsiteAddress.Should().Be("one.example");
+        site.TradeName.Should().Be("One");
 
-        var post = await db.Posts.AsNoTracking().SingleAsync(p => p.WebsiteID == 2);
-        post.Title.Should().Be("Hello post");
+        var posts = await db.Posts.AsNoTracking().Where(p => p.WebsiteID == 1 && p.Title == "Hello post").ToListAsync();
+        posts.Should().HaveCount(2);
+        var post = posts.OrderByDescending(p => p.PostID).First();
         post.Slug.Should().Be("hello");
         var translation = await db.PostTranslations.AsNoTracking().SingleAsync(t => t.PostID == post.PostID);
-        translation.PostID.Should().Be(post.PostID);
         translation.Title.Should().Be("Hello fa");
-        var comment = await db.ContentComments.AsNoTracking().SingleAsync(c => c.WebsiteID == 2);
+        var comment = await db.ContentComments.AsNoTracking().SingleAsync(c => c.PostID == post.PostID && c.WebsiteID == 1);
         comment.Body.Should().Be("Nice");
-        comment.PostID.Should().Be(post.PostID);
 
-        (await db.Posts.CountAsync(p => p.WebsiteID == 1)).Should().Be(1);
-        var copied = await db.FileRecords.AsNoTracking().SingleAsync(f => f.WebsiteID == 2);
-        var copiedPath = Path.Combine(_root, "2", copied.StoredFileName);
+        (await db.Posts.CountAsync(p => p.WebsiteID == 2)).Should().Be(1);
+        var copied = await db.FileRecords.AsNoTracking().Where(f => f.WebsiteID == 1).OrderByDescending(f => f.FileRecordID).FirstAsync();
+        var copiedPath = Path.Combine(_root, "1", copied.StoredFileName);
         File.Exists(copiedPath).Should().BeTrue();
         File.ReadAllText(copiedPath).Should().Be("hello-file");
 
@@ -189,7 +189,43 @@ public class SitePackageServiceTests : IDisposable
         (await after.Members.CountAsync(m => m.MemberID == 10)).Should().Be(1);
         (await after.Websites.CountAsync(w => w.WebsiteID == 1)).Should().Be(1);
         File.Exists(Path.Combine(_root, "1", "hello.txt")).Should().BeFalse();
-        File.Exists(copiedPath).Should().BeTrue();
+        (await after.Posts.CountAsync(p => p.WebsiteID == 2)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Import_Creates_Website_When_Address_Is_Missing()
+    {
+        var exported = await _packages.ExportAsync(1);
+        var ticket = _packages.OpenDownload(exported.Token);
+        await using (var db = _db.NewContext())
+        {
+            var site = await db.Websites.SingleAsync(w => w.WebsiteID == 1);
+            site.WebsiteAddress = "moved.example";
+            await db.SaveChangesAsync();
+        }
+
+        SitePackageImportResult imported;
+        await using (var stream = File.OpenRead(ticket!.PhysicalPath))
+            imported = await _packages.ImportAsync(stream);
+
+        imported.CreatedWebsite.Should().BeTrue();
+        imported.TargetAddress.Should().Be("one.example");
+        imported.TargetWebsiteId.Should().NotBe(1);
+
+        await using var check = _db.NewContext();
+        var created = await check.Websites.AsNoTracking().SingleAsync(w => w.WebsiteID == imported.TargetWebsiteId);
+        created.TradeName.Should().Be("One");
+        created.BrandName.Should().Be("One");
+        created.Email.Should().Be("one@example.com");
+        created.DefaultCurrencyCode.Should().Be("USD");
+        (await check.Posts.CountAsync(p => p.WebsiteID == 1 && p.Title == "Hello post")).Should().Be(1);
+        var post = await check.Posts.AsNoTracking().SingleAsync(p => p.WebsiteID == created.WebsiteID);
+        post.Title.Should().Be("Hello post");
+        (await check.PostTranslations.CountAsync(t => t.PostID == post.PostID && t.Title == "Hello fa")).Should().Be(1);
+        (await check.ContentComments.CountAsync(c => c.WebsiteID == created.WebsiteID && c.Body == "Nice")).Should().Be(1);
+        (await check.Members.CountAsync(m => m.WebsiteID == created.WebsiteID && m.Username == "editor")).Should().Be(1);
+        var file = await check.FileRecords.AsNoTracking().SingleAsync(f => f.WebsiteID == created.WebsiteID);
+        File.ReadAllText(Path.Combine(_root, created.WebsiteID.ToString(), file.StoredFileName)).Should().Be("hello-file");
     }
 
     public void Dispose()

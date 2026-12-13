@@ -12,11 +12,11 @@ public interface ISitePackageService
     SitePackageDownload? OpenDownload(string token);
 
     /// <summary>
-    /// Loads a package onto an existing website, or creates a website first when
-    /// <see cref="SitePackageImportRequest.CreateNew"/> is set. Existing-site imports replace that
-    /// site's rows so identifiers and slugs do not collide.
+    /// Adds the package to the website that already uses the packaged address.
+    /// When that address is not on this server, creates the website with the packaged
+    /// name, address, and settings, then imports every row.
     /// </summary>
-    Task<SitePackageImportResult> ImportAsync(SitePackageImportRequest request, Stream package, CancellationToken ct = default);
+    Task<SitePackageImportResult> ImportAsync(Stream package, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes the website's own rows and stored files. The website record stays.
@@ -36,19 +36,13 @@ public sealed record SitePackageExportResult(
 
 public sealed record SitePackageDownload(string PhysicalPath, string FileName);
 
-public sealed record SitePackageImportRequest(
-    int TargetWebsiteId,
-    bool CreateNew,
-    string? NewTradeName,
-    string? NewWebsiteAddress,
-    bool ReplaceExisting);
-
 public sealed record SitePackageImportResult(
     int TargetWebsiteId,
     string TargetAddress,
     int EntityRows,
     int FilesRestored,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    bool CreatedWebsite);
 
 public sealed record SitePackagePurgeResult(
     int WebsiteId,

@@ -110,14 +110,29 @@
                 }
 
                 <MudItem xs="12">
-                    <MudTextField @bind-Value="_body" Label="@L["messages.body", "Text"]" Variant="Variant.Outlined"
-                                  Lines="8" Immediate="true" Disabled="_sending"
-                                  MaxLength="@(_channel == MessageChannel.InApp ? 1000 : 20000)"
-                                  HelperText="@L["messages.name_placeholder_hint", "Use {name} to insert each recipient's name."]" />
+                    @if (UseHtmlEditor)
+                    {
+                        <MudText Typo="Typo.body2" Class="mb-1">@L["messages.body", "Text"]</MudText>
+                        <DNCkEditor @key="_htmlEditorKey"
+                                    Value="@_body"
+                                    OnValueChanged="OnHtmlBodyChanged"
+                                    IsReadOnly="_sending" />
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">
+                            @L["messages.name_placeholder_hint", "Use {name} to insert each recipient's name."]
+                        </MudText>
+                    }
+                    else
+                    {
+                        <MudTextField @bind-Value="_body" Label="@L["messages.body", "Text"]" Variant="Variant.Outlined"
+                                      Lines="8" Immediate="true" Disabled="_sending"
+                                      MaxLength="@(_channel == MessageChannel.InApp ? 1000 : 20000)"
+                                      HelperText="@L["messages.name_placeholder_hint", "Use {name} to insert each recipient's name."]" />
+                    }
                     <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-1">
-                        @if (_channel == MessageChannel.Email)
+                        @if (ChannelSupportsHtml(_channel))
                         {
-                            <MudCheckBox T="bool" @bind-Value="_bodyIsHtml" Label="@L["messages.body_is_html", "Text is HTML"]"
+                            <MudCheckBox T="bool" Value="_bodyIsHtml" ValueChanged="OnHtmlModeChanged"
+                                         Label="@L["messages.body_is_html", "Text is HTML"]"
                                          Dense="true" Disabled="_sending" />
                         }
                         else
@@ -258,6 +273,7 @@
     private string? _subject;
     private string _body = "";
     private bool _bodyIsHtml;
+    private int _htmlEditorKey;
     private EmailAccountType _accountType = EmailAccountType.Info;
     private string? _actionUrl;
 
@@ -312,8 +328,23 @@
     private async Task OnChannelChanged(MessageChannel c)
     {
         _channel = c;
+        if (UseHtmlEditor)
+            _htmlEditorKey++;
         if (c == MessageChannel.InApp && _audience == MessageAudience.AllClients)
             await OnAudienceChanged(MessageAudience.None);
+    }
+
+    private void OnHtmlModeChanged(bool html)
+    {
+        _bodyIsHtml = html;
+        if (html)
+            _htmlEditorKey++;
+    }
+
+    private Task OnHtmlBodyChanged(string value)
+    {
+        _body = value ?? "";
+        return Task.CompletedTask;
     }
 
     private async Task OnAudienceChanged(MessageAudience a)
@@ -368,8 +399,19 @@
         return list;
     }
 
+    /// <summary>Email accepts an HTML body. SMS, WhatsApp and in-app stay plain text.</summary>
+    private static bool ChannelSupportsHtml(MessageChannel channel) => channel == MessageChannel.Email;
+
+    private bool UseHtmlEditor => _bodyIsHtml && ChannelSupportsHtml(_channel);
+
+    private bool HasBody =>
+        UseHtmlEditor
+            ? !string.IsNullOrWhiteSpace(global::System.Text.RegularExpressions.Regex.Replace(
+                (_body ?? "").Replace("&nbsp;", " ", StringComparison.Ordinal), "<[^>]+>", ""))
+            : !string.IsNullOrWhiteSpace(_body);
+
     private bool CanSend =>
-        !string.IsNullOrWhiteSpace(_body)
+        HasBody
         && (_picked.Count > 0 || _audience != MessageAudience.None || !string.IsNullOrWhiteSpace(_manual));
 
     private async Task SendAsync()
@@ -395,7 +437,7 @@
             Channel = _channel,
             Subject = _channel is MessageChannel.Email or MessageChannel.InApp ? _subject : null,
             Body = _body,
-            BodyIsHtml = _channel == MessageChannel.Email && _bodyIsHtml,
+            BodyIsHtml = UseHtmlEditor,
             EmailAccountType = _accountType,
             ActionUrl = _channel == MessageChannel.InApp ? _actionUrl : null,
             Recipients = _picked.Concat(manual).ToList(),

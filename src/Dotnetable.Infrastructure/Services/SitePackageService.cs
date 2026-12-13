@@ -138,7 +138,7 @@ public sealed class SitePackageService : ISitePackageService
         return File.Exists(ticket.PhysicalPath) ? ticket : null;
     }
 
-    public async Task<SitePackageImportResult> ImportAsync(SitePackageImportRequest request, Stream package, CancellationToken ct = default)
+    public async Task<SitePackageImportResult> ImportAsync(Stream package, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(package);
         var temp = Path.Combine(Path.GetTempPath(), "dotnetable-site-in-" + Guid.NewGuid().ToString("N") + ".zip");
@@ -160,37 +160,22 @@ public sealed class SitePackageService : ISitePackageService
             var rows = ReadRows(zip, index);
             var warnings = new List<string>();
             var adopted = AdoptedWebsiteIds(index, rows, sourceWebsiteId);
+            var address = PackageWebsiteAddress(rows, sourceWebsiteId);
+            var existing = (await db.Websites.AsNoTracking().ToListAsync(ct))
+                .FirstOrDefault(w => string.Equals(w.WebsiteAddress.Trim(), address, StringComparison.OrdinalIgnoreCase));
 
-            Website target;
-            var blobJobs = new List<BlobJob>();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
-            if (request.CreateNew)
-            {
-                var address = (request.NewWebsiteAddress ?? "").Trim();
-                var trade = (request.NewTradeName ?? "").Trim();
-                if (address.Length == 0 || trade.Length == 0)
-                    throw new InvalidOperationException("A new website needs a name and an address.");
-                if (await db.Websites.AnyAsync(w => w.WebsiteAddress == address, ct))
-                    throw new InvalidOperationException("That website address is already in use.");
-                target = await InsertSharedAndWebsiteAsync(db, index, rows, sourceWebsiteId, adopted, create: true, trade, address, existing: null, warnings, ct);
-            }
-            else
-            {
-                if (request.TargetWebsiteId <= 0)
-                    throw new InvalidOperationException("Choose the website that receives the package.");
-                target = await db.Websites.FirstOrDefaultAsync(w => w.WebsiteID == request.TargetWebsiteId, ct)
-                    ?? throw new InvalidOperationException("Target website was not found.");
-                if (!request.ReplaceExisting && await HasSiteDataAsync(db, index, target.WebsiteID, ct))
-                    throw new InvalidOperationException("This website already has data. Confirm replace to import over it.");
-                if (request.ReplaceExisting)
-                    await DeleteOwnedAsync(db, index, target.WebsiteID, keepMemberId: null, blobJobs, deleteFiles: false, ct);
-                target = await InsertSharedAndWebsiteAsync(db, index, rows, sourceWebsiteId, adopted, create: false, trade: "", address: "", target, warnings, ct);
-            }
-
+            var target = await InsertSharedAndWebsiteAsync(
+                db, index, rows, sourceWebsiteId, adopted, create: existing is null, existing, warnings, ct);
             var filesRestored = await RestoreFilesAsync(db, zip, index, rows, target.WebsiteID, warnings, ct);
             await tx.CommitAsync(ct);
-            await DeleteBlobJobsAsync(blobJobs, warnings, ct);
-            return new SitePackageImportResult(target.WebsiteID, target.WebsiteAddress, rows.Sum(p => p.Value.Count(r => !r.Shared)), filesRestored, warnings);
+            return new SitePackageImportResult(
+                target.WebsiteID,
+                target.WebsiteAddress,
+                rows.Sum(p => p.Value.Count(r => !r.Shared)),
+                filesRestored,
+                warnings,
+                existing is null);
         }
         finally
         {
@@ -530,8 +515,6 @@ public sealed class SitePackageService : ISitePackageService
         int sourceWebsiteId,
         HashSet<int> adopted,
         bool create,
-        string trade,
-        string address,
         Website? existing,
         List<string> warnings,
         CancellationToken ct)
@@ -553,7 +536,7 @@ public sealed class SitePackageService : ISitePackageService
                 continue;
             if (name == nameof(Website))
             {
-                tracked = await WriteWebsiteAsync(db, shape, tableRows, sourceWebsiteId, adopted, create, trade, address, existing, maps, pending, warnings, ct);
+                tracked = await WriteWebsiteAsync(db, shape, tableRows, sourceWebsiteId, adopted, create, existing, maps, pending, warnings, ct);
                 knownWebsites.Add(tracked.WebsiteID);
                 continue;
             }
@@ -576,6 +559,16 @@ public sealed class SitePackageService : ISitePackageService
                     var instance = Activator.CreateInstance(shape.Type.ClrType)
                         ?? throw new InvalidOperationException("Could not create " + name + ".");
                     WriteColumns(db, shape, row, instance, maps, knownWebsites, pending, tracked, warnings);
+                    if (!row.Shared && tracked is not null)
+                    {
+                        var match = await MatchOwnedAsync(db, shape, instance, tracked.WebsiteID, ct);
+                        if (match is not null)
+                        {
+                            Remember(db, maps, shape, row.Pk, match);
+                            continue;
+                        }
+                    }
+
                     db.Add(instance);
                     added.Add((row.Pk, instance));
                     if (name == nameof(FileRecord))
@@ -604,8 +597,6 @@ public sealed class SitePackageService : ISitePackageService
         int sourceWebsiteId,
         HashSet<int> adopted,
         bool create,
-        string trade,
-        string address,
         Website? existing,
         Dictionary<string, Dictionary<string, Dictionary<string, object?>>> maps,
         List<PendingLink> pending,
@@ -618,24 +609,17 @@ public sealed class SitePackageService : ISitePackageService
         {
             site = new Website();
             db.Add(site);
+            var known = (await db.Websites.Select(w => w.WebsiteID).ToListAsync(ct)).ToHashSet();
+            WriteColumns(db, shape, row, site, maps, known, pending, site, warnings);
+            if (site.AuthCode == Guid.Empty || await db.Websites.AnyAsync(w => w.AuthCode == site.AuthCode, ct))
+            {
+                site.AuthCode = Guid.NewGuid();
+                Warn(warnings, "The packaged auth code is already in use, so the new website received a new one.");
+            }
         }
         else
         {
             site = existing ?? throw new InvalidOperationException("Target website was not found.");
-        }
-
-        var known = (await db.Websites.Select(w => w.WebsiteID).ToListAsync(ct)).ToHashSet();
-        WriteColumns(db, shape, row, site, maps, known, pending, site, warnings);
-        if (create)
-        {
-            site.TradeName = trade;
-            site.BrandName = string.IsNullOrWhiteSpace(site.BrandName) ? trade : site.BrandName;
-            site.WebsiteAddress = address;
-            site.AuthCode = Guid.NewGuid();
-            site.CatalogAgentKey = null;
-            site.IsPlatform = false;
-            site.Active = true;
-            site.RegisterDate = DateOnly.FromDateTime(DateTime.UtcNow);
         }
 
         await db.SaveChangesAsync(ct);
@@ -1061,13 +1045,78 @@ public sealed class SitePackageService : ISitePackageService
         return deleted;
     }
 
-    private static async Task<bool> HasSiteDataAsync(AppDbContext db, ModelIndex index, int websiteId, CancellationToken ct)
+    private static string PackageWebsiteAddress(Dictionary<string, List<JsonRow>> rows, int sourceWebsiteId)
     {
-        foreach (var shape in index.Tables)
+        if (!rows.TryGetValue(nameof(Website), out var list) || list.Count == 0)
+            throw new InvalidOperationException("The package has no website row.");
+        var row = list.FirstOrDefault(r => r.Pk == sourceWebsiteId.ToString(CultureInfo.InvariantCulture)) ?? list[0];
+        if (!row.Values.TryGetValue(nameof(Website.WebsiteAddress), out var element))
+            throw new InvalidOperationException("The package website has no address.");
+        var address = (FromJson(element, typeof(string)) as string ?? "").Trim();
+        if (address.Length == 0)
+            throw new InvalidOperationException("The package website has no address.");
+        return address;
+    }
+
+    private static async Task<object?> MatchOwnedAsync(
+        AppDbContext db, TableShape shape, object instance, int targetWebsiteId, CancellationToken ct)
+    {
+        var keyNames = shape.Key.Properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var index in shape.Type.GetIndexes().Where(i => i.IsUnique && i.Properties.Any(p => !keyNames.Contains(p.Name))))
         {
-            if (shape.IsSharedType || shape.Name == nameof(Website) || shape.WebsiteLinks.Count == 0)
+            var param = System.Linq.Expressions.Expression.Parameter(shape.Type.ClrType, "e");
+            System.Linq.Expressions.Expression? body = null;
+            var usable = true;
+            foreach (var part in index.Properties)
+            {
+                var column = shape.Columns.FirstOrDefault(c => c.Name == part.Name);
+                if (column is null)
+                {
+                    usable = false;
+                    break;
+                }
+
+                var current = ConvertValue(Read(db, instance, column), column.ClrType);
+                if (current is null)
+                {
+                    usable = false;
+                    break;
+                }
+
+                var left = EfProperty(column, param);
+                var right = System.Linq.Expressions.Expression.Constant(current, column.ClrType);
+                var eq = System.Linq.Expressions.Expression.Equal(left, right);
+                body = body is null ? eq : System.Linq.Expressions.Expression.AndAlso(body, eq);
+            }
+
+            if (!usable || body is null)
                 continue;
-            if (await AnyAsync(WhereAnyEquals(db, shape, shape.WebsiteLinks, websiteId), ct))
+
+            var query = DynamicLinq.Where(
+                DynamicLinq.AsNoTracking(DynamicLinq.Set(db, shape.Type)),
+                System.Linq.Expressions.Expression.Lambda(body, param));
+            var found = (await DynamicLinq.ToListAsync(query, ct)).FirstOrDefault();
+            if (found is not null && BelongsToTarget(db, shape, found, targetWebsiteId))
+                return found;
+        }
+
+        return null;
+    }
+
+    private static bool BelongsToTarget(AppDbContext db, TableShape shape, object found, int targetWebsiteId)
+    {
+        if (shape.HasWebsiteColumn)
+        {
+            var column = shape.Columns.FirstOrDefault(c => c.Name == nameof(Website.WebsiteID));
+            return column is not null && AsInt(Read(db, found, column)) == targetWebsiteId;
+        }
+
+        if (shape.WebsiteLinks.Count == 0)
+            return true;
+
+        foreach (var link in shape.WebsiteLinks)
+        {
+            if (AsInt(Read(db, found, link)) == targetWebsiteId)
                 return true;
         }
 
@@ -1170,7 +1219,7 @@ public sealed class SitePackageService : ISitePackageService
 
         if (body is null)
             return null;
-        var query = DynamicLinq.Where(DynamicLinq.AsNoTracking(DynamicLinq.Set(db, shape.Type.ClrType)), System.Linq.Expressions.Expression.Lambda(body, param));
+        var query = DynamicLinq.Where(DynamicLinq.AsNoTracking(DynamicLinq.Set(db, shape.Type)), System.Linq.Expressions.Expression.Lambda(body, param));
         var list = await DynamicLinq.ToListAsync(query, ct);
         return list.FirstOrDefault();
     }
@@ -1371,7 +1420,7 @@ public sealed class SitePackageService : ISitePackageService
 
     private static IQueryable WhereAnyEquals(AppDbContext db, TableShape shape, IReadOnlyList<IProperty> props, int websiteId)
     {
-        var source = DynamicLinq.AsNoTracking(DynamicLinq.Set(db, shape.Type.ClrType));
+        var source = DynamicLinq.AsNoTracking(DynamicLinq.Set(db, shape.Type));
         var param = System.Linq.Expressions.Expression.Parameter(shape.Type.ClrType, "e");
         System.Linq.Expressions.Expression? body = null;
         foreach (var prop in props)
@@ -1400,7 +1449,7 @@ public sealed class SitePackageService : ISitePackageService
                 var values = chunk.Select(k => ParseKeyPart(k, prop.ClrType)).Where(v => v is not null).Cast<object>().ToList();
                 if (values.Count == 0)
                     continue;
-                var query = DynamicLinq.Where(DynamicLinq.Set(db, shape.Type.ClrType), Contains(shape.Type.ClrType, prop, values));
+                var query = DynamicLinq.Where(DynamicLinq.Set(db, shape.Type), Contains(shape.Type.ClrType, prop, values));
                 list.AddRange(await DynamicLinq.ToListAsync(query, ct));
             }
 
@@ -1429,7 +1478,7 @@ public sealed class SitePackageService : ISitePackageService
             var values = chunk.Select(k => ParseKeyPart(k, prop.ClrType)).Where(v => v is not null).Cast<object>().ToList();
             if (values.Count == 0)
                 continue;
-            var query = DynamicLinq.AsNoTracking(DynamicLinq.Set(db, shape.Type.ClrType));
+            var query = DynamicLinq.AsNoTracking(DynamicLinq.Set(db, shape.Type));
             query = DynamicLinq.Where(query, Contains(shape.Type.ClrType, prop, values));
             list.AddRange(await DynamicLinq.ToListAsync(query, ct));
         }
@@ -1695,7 +1744,7 @@ public sealed class SitePackageService : ISitePackageService
     private sealed class TableShape
     {
         public required IEntityType Type { get; init; }
-        public string Name => Type.ClrType.Name;
+        public string Name => Type.HasSharedClrType ? (Type.GetTableName() ?? Type.Name) : Type.ClrType.Name;
         public required IKey Key { get; init; }
         public required List<IProperty> Columns { get; init; }
         public required List<IProperty> WebsiteLinks { get; init; }
@@ -1782,13 +1831,23 @@ public sealed class SitePackageService : ISitePackageService
 
     private static class DynamicLinq
     {
-        public static IQueryable Set(AppDbContext db, Type clr)
+        public static IQueryable Set(AppDbContext db, IEntityType entity)
         {
+            if (entity.HasSharedClrType)
+            {
+                var named = typeof(DbContext).GetMethods()
+                    .Single(m => m.Name == nameof(DbContext.Set)
+                        && m.IsGenericMethodDefinition
+                        && m.GetParameters().Length == 1
+                        && m.GetParameters()[0].ParameterType == typeof(string));
+                return (IQueryable)named.MakeGenericMethod(entity.ClrType).Invoke(db, new object[] { entity.Name })!;
+            }
+
             var method = typeof(DbContext).GetMethods()
                 .Single(m => m.Name == nameof(DbContext.Set)
                     && m.IsGenericMethodDefinition
                     && m.GetParameters().Length == 0);
-            return (IQueryable)method.MakeGenericMethod(clr).Invoke(db, null)!;
+            return (IQueryable)method.MakeGenericMethod(entity.ClrType).Invoke(db, null)!;
         }
 
         public static IQueryable AsNoTracking(IQueryable source)
@@ -1805,7 +1864,8 @@ public sealed class SitePackageService : ISitePackageService
             var method = typeof(Queryable).GetMethods()
                 .Single(m => m.Name == nameof(Queryable.Where)
                     && m.IsGenericMethodDefinition
-                    && m.GetParameters().Length == 2);
+                    && m.GetParameters().Length == 2
+                    && m.GetParameters()[1].ParameterType.GetGenericArguments()[0].GetGenericArguments().Length == 2);
             return (IQueryable)method.MakeGenericMethod(source.ElementType).Invoke(null, new object[] { source, predicate })!;
         }
 
