@@ -271,6 +271,24 @@ window.dnCkEditor = (function () {
                 host.querySelectorAll('.dn-ck-dir-group').forEach(function (el) { el.remove(); });
             } catch (e) { /* ignore */ }
             host._dnCkEditorState = null;
+        },
+
+        // Plain textarea until ClassicEditor.create() replaces it. If that throws, keystrokes
+        // never reach Blazor (length stays 0, Send stays disabled). Bind input only for that fallback.
+        setTextareaValue: function (textarea, value) {
+            if (!textarea) return;
+            textarea.value = value || "";
+        },
+
+        bindPlainTextarea: function (textarea, dotNetRef) {
+            if (!textarea || textarea._dnPlainBound || !dotNetRef) return;
+            textarea._dnPlainBound = true;
+            var push = function () {
+                dotNetRef.invokeMethodAsync("EditorValueChanged", textarea.value || "")
+                    .catch(function (err) { console.error("[dnCkEditor] plain textarea sync failed", err); });
+            };
+            textarea.addEventListener("input", push);
+            textarea.addEventListener("change", push);
         }
     };
 })();

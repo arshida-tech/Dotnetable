@@ -113,10 +113,9 @@
                     @if (UseHtmlEditor)
                     {
                         <MudText Typo="Typo.body2" Class="mb-1">@L["messages.body", "Text"]</MudText>
-                        <DNCkEditor @key="_htmlEditorKey"
-                                    Value="@_body"
-                                    OnValueChanged="OnHtmlBodyChanged"
-                                    IsReadOnly="_sending" />
+                        <MessageHtmlEditor Value="@_body"
+                                           OnValueChanged="OnHtmlBodyChanged"
+                                           IsReadOnly="_sending" />
                         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">
                             @L["messages.name_placeholder_hint", "Use {name} to insert each recipient's name."]
                         </MudText>
@@ -273,7 +272,6 @@
     private string? _subject;
     private string _body = "";
     private bool _bodyIsHtml;
-    private int _htmlEditorKey;
     private EmailAccountType _accountType = EmailAccountType.Info;
     private string? _actionUrl;
 
@@ -328,18 +326,11 @@
     private async Task OnChannelChanged(MessageChannel c)
     {
         _channel = c;
-        if (UseHtmlEditor)
-            _htmlEditorKey++;
         if (c == MessageChannel.InApp && _audience == MessageAudience.AllClients)
             await OnAudienceChanged(MessageAudience.None);
     }
 
-    private void OnHtmlModeChanged(bool html)
-    {
-        _bodyIsHtml = html;
-        if (html)
-            _htmlEditorKey++;
-    }
+    private void OnHtmlModeChanged(bool html) => _bodyIsHtml = html;
 
     private Task OnHtmlBodyChanged(string value)
     {
@@ -406,9 +397,18 @@
 
     private bool HasBody =>
         UseHtmlEditor
-            ? !string.IsNullOrWhiteSpace(global::System.Text.RegularExpressions.Regex.Replace(
-                (_body ?? "").Replace("&nbsp;", " ", StringComparison.Ordinal), "<[^>]+>", ""))
+            ? HtmlToText(_body).Length > 0
             : !string.IsNullOrWhiteSpace(_body);
+
+    /// <summary>Visible text inside an HTML body. Empty editor shells (&lt;p&gt;&amp;nbsp;&lt;/p&gt;) count as nothing.</summary>
+    private static string HtmlToText(string? html)
+    {
+        if (string.IsNullOrEmpty(html)) return "";
+        var text = html.Replace("&nbsp;", " ", StringComparison.OrdinalIgnoreCase)
+            .Replace("\u00a0", " ", StringComparison.Ordinal);
+        text = global::System.Text.RegularExpressions.Regex.Replace(text, "<[^>]+>", " ");
+        return text.Trim();
+    }
 
     private bool CanSend =>
         HasBody
@@ -498,7 +498,7 @@
     {
         get
         {
-            var len = _body?.Length ?? 0;
+            var len = UseHtmlEditor ? HtmlToText(_body).Length : (_body?.Length ?? 0);
             if (_channel != MessageChannel.Sms) return $"{len}";
             var unicode = (_body ?? "").Any(ch => ch > 127);
             var single = unicode ? 70 : 160;

@@ -1,0 +1,217 @@
+@using CkEditor5.Blazor.Models
+@inject IJSRuntime JS
+@inject IPageLocalizer L
+@implements IAsyncDisposable
+
+@*
+  Email composer HTML body.
+  The stock CkEditor component starts as a textarea and replaces it from OnAfterRender.
+  On this page that replace was failing (the node is added after a click, then the page
+  re-renders while import() is in flight). The leftover textarea is not bound, so the
+  body length stays 0 and Send never enables.
+  This host freezes its DOM before the import, creates the same ClassicEditor build,
+  and if create still fails, binds that textarea so typing updates the model.
+*@
+<div class="dn-ckeditor" @ref="_host">
+    <div class="editor-container editor-container_classic-editor editor-container_include-word-count">
+        <div class="editor-container__editor">
+            <textarea @ref="_textarea" class="dn-message-html-fallback">@Value</textarea>
+        </div>
+        <div class="editor_container__word-count"></div>
+    </div>
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block mt-1">@_error</MudText>
+    }
+</div>
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> OnValueChanged { get; set; }
+    [Parameter] public bool IsReadOnly { get; set; }
+
+    private ElementReference _host;
+    private ElementReference _textarea;
+    private IJSObjectReference? _editor;
+    private DotNetObjectReference<MessageHtmlEditor>? _dotNetRef;
+    private CkEditorConfiguration _configuration = CkEditorConfiguration.Default;
+    private string _lastEmitted = "";
+    private string _editorHtml = "";
+    private string? _saveDirection;
+    private string? _error;
+    private bool _frozen;
+    private bool _disposed;
+    private bool _readOnlyApplied;
+    private bool _toolbarAttached;
+    private bool _plainBound;
+
+    /// <summary>
+    /// Parent re-renders (channel availability, length counter) must not rebuild this
+    /// textarea while ClassicEditor.create() is awaiting the module import.
+    /// </summary>
+    protected override bool ShouldRender() => !_frozen;
+
+    protected override void OnInitialized()
+    {
+        var lang = NormalizeLanguage(L.LanguageCode) ?? "en";
+        var config = CkEditorConfiguration.Default;
+        config["language"] = new Dictionary<string, string>
+        {
+            ["ui"] = "en",
+            ["content"] = lang,
+        };
+        _configuration = config;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            // The error line is added on a second render. Bind that textarea, not the one
+            // create() already failed on — a re-render can replace the node.
+            if (!_disposed && _error is not null && !_plainBound && _dotNetRef is not null)
+            {
+                _plainBound = true;
+                try { await JS.InvokeVoidAsync("dnCkEditor.bindPlainTextarea", _textarea, _dotNetRef); }
+                catch { /* circuit disposed */ }
+            }
+            return;
+        }
+
+        if (_disposed) return;
+
+        _frozen = true;
+        _dotNetRef = DotNetObjectReference.Create(this);
+        try
+        {
+            await JS.InvokeVoidAsync("dnCkEditor.setTextareaValue", _textarea, Value ?? "");
+            var module = await JS.InvokeAsync<IJSObjectReference>(
+                "import", "./_content/CkEditor5.Blazor/js/dist/ckeditor5.js");
+            if (_disposed) return;
+
+            _editor = await module.InvokeAsync<IJSObjectReference>(
+                "BlazorClassicEditor.create", _textarea, _configuration, _dotNetRef);
+            if (_disposed) return;
+
+            if (IsReadOnly)
+                await ApplyReadOnlyAsync(true);
+
+            try
+            {
+                await JS.InvokeVoidAsync(
+                    "dnCkEditor.attachDirectionToolbar",
+                    _host,
+                    new
+                    {
+                        rtl = "RTL",
+                        ltr = "LTR",
+                        rtlTitle = L["editor.direction_rtl", "Save content as right-to-left"],
+                        ltrTitle = L["editor.direction_ltr", "Save content as left-to-right"],
+                    },
+                    _saveDirection ?? "",
+                    _dotNetRef);
+                _toolbarAttached = true;
+            }
+            catch
+            {
+                _toolbarAttached = false;
+            }
+
+            // create() does not notify Blazor. Plain text typed before the checkbox
+            // must be pushed as normalized HTML or the length stays on the old string
+            // while the editor shows something else. An empty editor's <p>&nbsp;</p>
+            // shell is left out so the model stays "".
+            if (!string.IsNullOrWhiteSpace(Value))
+            {
+                var data = await _editor.InvokeAsync<string>("getData");
+                if (!_disposed)
+                    await EditorValueChanged(data ?? "");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_disposed) return;
+            _error = ex.Message;
+            _frozen = false;
+            StateHasChanged();
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Value is applied once, onto the textarea, before create(). Pushing it again
+        // races with keystrokes: a parent render still holding the previous body would
+        // call setData and wipe what the user just typed.
+        if (_editor is null || _disposed || _readOnlyApplied == IsReadOnly) return;
+        await ApplyReadOnlyAsync(IsReadOnly);
+    }
+
+    [JSInvokable]
+    public Task EditorValueChanged(string data)
+    {
+        _editorHtml = data ?? "";
+        return EmitAsync(BuildSaveHtml(_editorHtml));
+    }
+
+    [JSInvokable]
+    public Task NotifyDirectionApplied(string html, string direction)
+    {
+        _saveDirection = string.Equals(direction, "rtl", StringComparison.OrdinalIgnoreCase) ? "rtl" : "ltr";
+        if (!string.IsNullOrWhiteSpace(html))
+            _editorHtml = html;
+        return EmitAsync(BuildSaveHtml(_editorHtml));
+    }
+
+    private async Task EmitAsync(string html)
+    {
+        html ??= "";
+        if (string.Equals(html, _lastEmitted, StringComparison.Ordinal))
+            return;
+        _lastEmitted = html;
+        if (OnValueChanged.HasDelegate)
+            await OnValueChanged.InvokeAsync(html);
+    }
+
+    private string BuildSaveHtml(string editorHtml)
+    {
+        editorHtml ??= "";
+        if (_saveDirection is null || string.IsNullOrWhiteSpace(editorHtml))
+            return editorHtml;
+        return $"<div dir=\"{_saveDirection}\" style=\"direction:{_saveDirection}\">{editorHtml}</div>";
+    }
+
+    private async Task ApplyReadOnlyAsync(bool readOnly)
+    {
+        if (_editor is null) return;
+        var lockId = "message-html-editor";
+        if (readOnly)
+            await _editor.InvokeVoidAsync("enableReadOnlyMode", lockId);
+        else
+            await _editor.InvokeVoidAsync("disableReadOnlyMode", lockId);
+        _readOnlyApplied = readOnly;
+    }
+
+    private static string? NormalizeLanguage(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return null;
+        var token = code.Trim().Split('-', '_')[0];
+        return token.Length == 0 ? null : token.ToLowerInvariant();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_editor is not null)
+        {
+            try { await _editor.InvokeVoidAsync("destroy"); }
+            catch { /* circuit disposed */ }
+        }
+        if (_toolbarAttached)
+        {
+            try { await JS.InvokeVoidAsync("dnCkEditor.dispose", _host); }
+            catch { /* circuit disposed */ }
+        }
+        _dotNetRef?.Dispose();
+        _dotNetRef = null;
+    }
+}

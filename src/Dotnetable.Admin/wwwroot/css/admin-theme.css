@@ -599,6 +599,20 @@ input, button, select, textarea, optgroup {
     display: inline;
 }
 
+/* Shown only until ClassicEditor replaces this node. CKEditor hides it itself;
+   do not force display, or the source textarea sits on top of the editor. */
+.dn-ckeditor textarea.dn-message-html-fallback {
+    width: 100%;
+    min-height: 220px;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid var(--mud-palette-lines-default, var(--app-border));
+    border-radius: 4px;
+    background: var(--mud-palette-surface, #fff);
+    color: inherit;
+    resize: vertical;
+}
+
 /* Date *input* must shrink to its grid cell. The 320px min-width used to live on
    .mud-picker-inline (the field itself) so From/To calendars overlapped and
    covered Filter/Run buttons on finance pages. */
