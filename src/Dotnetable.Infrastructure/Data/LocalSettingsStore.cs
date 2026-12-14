@@ -19,7 +19,15 @@ public class LocalSettingsStore : IDatabaseConfigStore, IAppSettingsStore
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
         Converters = { new JsonStringEnumConverter() },
+    };
+
+    private static readonly JsonDocumentOptions JsonDocument = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
     };
 
     private PersistedSettings _settings;
@@ -130,7 +138,7 @@ public class LocalSettingsStore : IDatabaseConfigStore, IAppSettingsStore
             var existing = await File.ReadAllTextAsync(_filePath, ct);
             root = string.IsNullOrWhiteSpace(existing)
                 ? new JsonObject()
-                : (JsonNode.Parse(existing) as JsonObject ?? new JsonObject());
+                : (JsonNode.Parse(existing, documentOptions: JsonDocument) as JsonObject ?? new JsonObject());
         }
         else
         {

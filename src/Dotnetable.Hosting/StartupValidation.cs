@@ -126,7 +126,11 @@ public static class StartupValidation
                 var existing = File.ReadAllText(path);
                 root = string.IsNullOrWhiteSpace(existing)
                     ? new JsonObject()
-                    : (JsonNode.Parse(existing) as JsonObject ?? new JsonObject());
+                    : (JsonNode.Parse(existing, documentOptions: new JsonDocumentOptions
+                    {
+                        CommentHandling = JsonCommentHandling.Skip,
+                        AllowTrailingCommas = true,
+                    }) as JsonObject ?? new JsonObject());
             }
             else
             {

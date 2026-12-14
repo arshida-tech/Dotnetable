@@ -24,12 +24,19 @@ namespace Dotnetable.Infrastructure.Extensions;
 public static class ServiceCollectionExtensions
 {
     // Used before the database is configured, so context registration never throws at startup.
-    private const string PlaceholderConnection = "Server=localhost;Database=__unconfigured;User Id=root;Password=;";
+    // Encrypt defaults to true in Microsoft.Data.SqlClient. A local SQL Server certificate is not
+    // trusted, so the placeholder must say so or startup dies with "certificate chain was issued
+    // by an authority that is not trusted" before setup has written a real connection.
+    private const string PlaceholderConnection = "Server=localhost;Database=__unconfigured;User Id=root;Password=;TrustServerCertificate=True;";
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, string contentRootPath)
     {
         var defaultProvider = configuration["Database:Provider"] ?? "MariaDB";
-        var defaultConnection = configuration.GetConnectionString("DefaultConnection");
+        // Setup writes Database:ConnectionString. ConnectionStrings:DefaultConnection is only the
+        // empty appsettings template. localsettings.json is allowed to contain comments.
+        var defaultConnection = configuration["Database:ConnectionString"];
+        if (string.IsNullOrWhiteSpace(defaultConnection))
+            defaultConnection = configuration.GetConnectionString("DefaultConnection");
         var settingsPath = Path.Combine(contentRootPath, "localsettings.json");
 
         // One writable JSON file owns everything that must persist outside the database: the live
