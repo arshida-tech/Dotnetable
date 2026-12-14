@@ -304,6 +304,80 @@ public class SitePackageServiceTests : IDisposable
         (await check.MarketplaceChannels.CountAsync(c => c.FeedToken == "feed-token-1")).Should().Be(1);
     }
 
+    [Fact]
+    public async Task Export_Omits_Users_From_Other_Websites_And_Reimport_Does_Not_Duplicate_Them()
+    {
+        await using (var db = _db.NewContext())
+        {
+            db.Policies.Add(new Policy { PolicyID = 6, WebsiteID = 2, Title = "Two editors", Active = true });
+            db.Members.AddRange(
+                new Member
+                {
+                    MemberID = 15, WebsiteID = 1, PolicyID = 5, Active = true,
+                    Username = "later", Password = "stored-hash", Email = "later@example.com",
+                    CellphoneNumber = "3", CountryCode = "98", RegisterDate = new DateOnly(2026, 2, 1),
+                    Givenname = "La", Surname = "Ter", HashKey = Guid.NewGuid(),
+                },
+                new Member
+                {
+                    MemberID = 20, WebsiteID = 2, PolicyID = 6, Active = true, IsSiteAdmin = true,
+                    Username = "outsider", Password = "stored-hash", Email = "outsider@example.com",
+                    CellphoneNumber = "2", CountryCode = "98", RegisterDate = new DateOnly(2026, 1, 1),
+                    Givenname = "Out", Surname = "Sider", HashKey = Guid.NewGuid(),
+                });
+            db.Posts.Add(new Post
+            {
+                PostID = 70, WebsiteID = 1, PostTypeID = 3, AuthorMemberID = 20,
+                Slug = "by-outsider", Title = "By outsider", Status = 1, IsActive = true,
+                CreatedAt = new DateTime(2026, 1, 6, 0, 0, 0, DateTimeKind.Utc),
+                UpdatedAt = new DateTime(2026, 1, 6, 0, 0, 0, DateTimeKind.Utc),
+            });
+            db.AdminNotifications.Add(new AdminNotification
+            {
+                AdminNotificationID = 50,
+                MemberID = 20,
+                WebsiteID = 1,
+                NotificationType = 1,
+                Title = "Foreign alert",
+                Message = "From another site",
+                IsRead = false,
+                CreatedAt = new DateTime(2026, 1, 6, 0, 0, 0, DateTimeKind.Utc),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var exported = await _packages.ExportAsync(1);
+        var ticket = _packages.OpenDownload(exported.Token);
+        SitePackageImportResult imported;
+        await using (var stream = File.OpenRead(ticket!.PhysicalPath))
+            imported = await _packages.ImportAsync(stream, createWebsite: true, targetWebsiteId: null);
+
+        imported.Warnings.Should().Contain(w => w.Contains("first user of this website", StringComparison.Ordinal));
+        imported.Warnings.Should().NotContain(w => w.Contains("outsider", StringComparison.OrdinalIgnoreCase));
+
+        await using (var check = _db.NewContext())
+        {
+            var members = await check.Members.AsNoTracking().Where(m => m.WebsiteID == imported.TargetWebsiteId).OrderBy(m => m.MemberID).ToListAsync();
+            members.Select(m => m.Username).Should().Equal("editor", "later");
+            (await check.Members.CountAsync(m => m.Username == "outsider")).Should().Be(1);
+            (await check.Members.CountAsync(m => m.WebsiteID == 2 && m.Username == "outsider")).Should().Be(1);
+
+            var post = await check.Posts.AsNoTracking().SingleAsync(p => p.WebsiteID == imported.TargetWebsiteId && p.Title == "By outsider");
+            post.AuthorMemberID.Should().Be(members[0].MemberID);
+            (await check.Posts.AsNoTracking().SingleAsync(p => p.PostID == 70)).AuthorMemberID.Should().Be(20);
+
+            var note = await check.AdminNotifications.AsNoTracking().SingleAsync(n => n.WebsiteID == imported.TargetWebsiteId && n.Title == "Foreign alert");
+            note.MemberID.Should().Be(members[0].MemberID);
+        }
+
+        await using (var stream = File.OpenRead(ticket.PhysicalPath))
+            await _packages.ImportAsync(stream, createWebsite: false, targetWebsiteId: imported.TargetWebsiteId);
+
+        await using var again = _db.NewContext();
+        (await again.Members.CountAsync(m => m.WebsiteID == imported.TargetWebsiteId)).Should().Be(2);
+        (await again.Members.CountAsync(m => m.Username == "outsider")).Should().Be(1);
+    }
+
     public void Dispose()
     {
         _cache.Dispose();

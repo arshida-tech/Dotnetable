@@ -238,18 +238,33 @@ public sealed class SitePackageService : ISitePackageService
         var bag = new Dictionary<string, List<BagRow>>(StringComparer.Ordinal);
         var keys = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
+        var blocked = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
         void Add(TableShape shape, object entity, bool shared)
         {
             var pk = PkKey(db, shape.Key, entity);
+            if (blocked.TryGetValue(shape.Name, out var denied) && denied.Contains(pk))
+                return;
             if (!keys.TryGetValue(shape.Name, out var set))
                 keys[shape.Name] = set = new HashSet<string>(StringComparer.Ordinal);
-            if (!set.Add(pk))
+            if (set.Contains(pk))
                 return;
-            if (!bag.TryGetValue(shape.Name, out var list))
-                bag[shape.Name] = list = new List<BagRow>();
             var values = new Dictionary<string, object?>(StringComparer.Ordinal);
             foreach (var column in shape.Columns)
                 values[column.Name] = Read(db, entity, column);
+            // A link to this site (client website, vendor link, created-by) must not drag in
+            // the other site's users. Only rows that actually belong here are copied.
+            if (!shared && !shape.IsSharedType && BelongsToOtherSite(shape, values, websiteId))
+            {
+                if (!blocked.TryGetValue(shape.Name, out denied))
+                    blocked[shape.Name] = denied = new HashSet<string>(StringComparer.Ordinal);
+                denied.Add(pk);
+                return;
+            }
+
+            set.Add(pk);
+            if (!bag.TryGetValue(shape.Name, out var list))
+                bag[shape.Name] = list = new List<BagRow>();
             list.Add(new BagRow(pk, shared || IsSharedRow(shape, values), values));
         }
 
@@ -270,10 +285,9 @@ public sealed class SitePackageService : ISitePackageService
         for (var pass = 0; pass < 24; pass++)
         {
             var added = 0;
-            added += await PullPrincipalsAsync(db, index, bag, keys, Add, ct);
+            added += await PullPrincipalsAsync(db, index, bag, keys, blocked, Add, ct);
             added += await PullLinkedAsync(db, index, bag, keys, allowedSites, websiteId, Add, ct);
             added += await PullSharedDependentsAsync(db, index, bag, keys, Add, ct);
-            RefreshAllowedSites(index, bag, allowedSites);
             if (added == 0)
                 break;
             if (pass == 23)
@@ -283,29 +297,12 @@ public sealed class SitePackageService : ISitePackageService
         return bag;
     }
 
-    private static void RefreshAllowedSites(ModelIndex index, Dictionary<string, List<BagRow>> bag, HashSet<int> allowed)
-    {
-        foreach (var (name, rows) in bag)
-        {
-            if (!index.ByName.TryGetValue(name, out var shape) || shape.IsSharedType || !shape.HasWebsiteColumn)
-                continue;
-            foreach (var row in rows)
-            {
-                if (row.Shared)
-                    continue;
-                if (row.Values.TryGetValue(nameof(Website.WebsiteID), out var value) && value is int id)
-                    allowed.Add(id);
-                else if (value is not null && int.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), out var parsed))
-                    allowed.Add(parsed);
-            }
-        }
-    }
-
     private async Task<int> PullPrincipalsAsync(
         AppDbContext db,
         ModelIndex index,
         Dictionary<string, List<BagRow>> bag,
         Dictionary<string, HashSet<string>> keys,
+        Dictionary<string, HashSet<string>> blocked,
         Action<TableShape, object, bool> add,
         CancellationToken ct)
     {
@@ -324,6 +321,8 @@ public sealed class SitePackageService : ISitePackageService
                     if (key is null)
                         continue;
                     if (keys.TryGetValue(principalName, out var have) && have.Contains(key))
+                        continue;
+                    if (blocked.TryGetValue(principalName, out var deny) && deny.Contains(key))
                         continue;
                     if (!wanted.TryGetValue(principalName, out var set))
                         wanted[principalName] = set = new HashSet<string>(StringComparer.Ordinal);
@@ -570,7 +569,10 @@ public sealed class SitePackageService : ISitePackageService
                 continue;
             }
 
-            foreach (var level in SelfLevels(shape, tableRows))
+            var orderedRows = name == nameof(Member)
+                ? tableRows.OrderBy(r => int.TryParse(r.Pk, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : int.MaxValue).ToList()
+                : tableRows;
+            foreach (var level in SelfLevels(shape, orderedRows))
             {
                 var added = new List<(string OldPk, object Entity)>();
                 foreach (var row in level)
@@ -590,7 +592,9 @@ public sealed class SitePackageService : ISitePackageService
                     WriteColumns(db, shape, row, instance, maps, knownWebsites, pending, tracked, warnings);
                     if (!row.Shared && tracked is not null)
                     {
-                        var match = await MatchOwnedAsync(db, shape, instance, tracked.WebsiteID, ct);
+                        var match = name == nameof(Member)
+                            ? await MatchMemberByUsernameAsync(db, instance, tracked.WebsiteID, ct)
+                            : await MatchOwnedAsync(db, shape, instance, tracked.WebsiteID, ct);
                         if (match is not null)
                         {
                             Remember(db, maps, shape, row.Pk, match);
@@ -613,7 +617,7 @@ public sealed class SitePackageService : ISitePackageService
             }
         }
 
-        ApplyPending(db, maps, pending, warnings);
+        ApplyPending(db, maps, pending, tracked?.WebsiteID, warnings);
         if (tracked is not null)
             await SaveImportAsync(db, ct);
 
@@ -695,7 +699,7 @@ public sealed class SitePackageService : ISitePackageService
 
             if (fk is not null && fk.Properties[0].Name == column.Name)
             {
-                ApplyFk(db, fk, row, instance, maps, knownWebsites, pending, row.Shared, warnings);
+                ApplyFk(db, fk, row, instance, maps, knownWebsites, pending, row.Shared, websiteEntity is Website site ? site.WebsiteID : null, warnings);
                 continue;
             }
 
@@ -716,6 +720,7 @@ public sealed class SitePackageService : ISitePackageService
         HashSet<int> knownWebsites,
         List<PendingLink> pending,
         bool sharedRow,
+        int? websiteId,
         List<string> warnings)
     {
         var oldKey = FkKey(fk, row.Values);
@@ -755,9 +760,14 @@ public sealed class SitePackageService : ISitePackageService
         {
             foreach (var prop in fk.Properties)
                 Set(db, instance, prop, null);
-            pending.Add(new PendingLink(instance, fk, oldKey));
+            pending.Add(new PendingLink(instance, fk, oldKey, sharedRow));
             return;
         }
+
+        // A required log pointed at a user of another website. That user stays out of the
+        // package; the row keeps the first user of the site being imported.
+        if (!sharedRow && principalName == nameof(Member) && UseFirstMember(db, fk, instance, websiteId, oldKey, warnings))
+            return;
 
         throw new InvalidOperationException(
             "Cannot import " + fk.DeclaringEntityType.ClrType.Name + " because " + principalName + " " + oldKey + " is missing.");
@@ -767,6 +777,7 @@ public sealed class SitePackageService : ISitePackageService
         AppDbContext db,
         Dictionary<string, Dictionary<string, Dictionary<string, object?>>> maps,
         List<PendingLink> pending,
+        int? websiteId,
         List<string> warnings)
     {
         foreach (var link in pending)
@@ -774,6 +785,11 @@ public sealed class SitePackageService : ISitePackageService
             var principalName = link.Fk.PrincipalEntityType.ClrType.Name;
             if (!maps.TryGetValue(principalName, out var table) || !table.TryGetValue(link.OldKey, out var parts))
             {
+                if (!link.SharedRow
+                    && principalName == nameof(Member)
+                    && UseFirstMember(db, link.Fk, link.Entity, websiteId, link.OldKey, warnings))
+                    continue;
+
                 Warn(warnings, "Left a link to " + principalName + " empty because it was not in the package.");
                 continue;
             }
@@ -781,6 +797,34 @@ public sealed class SitePackageService : ISitePackageService
             for (var i = 0; i < link.Fk.Properties.Count; i++)
                 Set(db, link.Entity, link.Fk.Properties[i], parts[link.Fk.PrincipalKey.Properties[i].Name]);
         }
+    }
+
+    /// <summary>
+    /// Points a member link at the earliest user of the imported website.
+    /// Users of other websites are not copied across.
+    /// </summary>
+    private static bool UseFirstMember(
+        AppDbContext db,
+        IForeignKey fk,
+        object instance,
+        int? websiteId,
+        string oldKey,
+        List<string> warnings)
+    {
+        if (websiteId is not int siteId || fk.Properties.Count == 0)
+            return false;
+
+        var first = db.Members.AsNoTracking()
+            .Where(m => m.WebsiteID == siteId)
+            .OrderBy(m => m.MemberID)
+            .Select(m => (int?)m.MemberID)
+            .FirstOrDefault();
+        if (first is not int memberId)
+            return false;
+
+        Set(db, instance, fk.Properties[0], memberId);
+        Warn(warnings, fk.DeclaringEntityType.ClrType.Name + " pointed at user " + oldKey + " from another website. That user was not copied; the link now uses the first user of this website.");
+        return true;
     }
 
     private async Task<int> RestoreFilesAsync(
@@ -1541,6 +1585,24 @@ public sealed class SitePackageService : ISitePackageService
         }
     }
 
+    private static async Task<Member?> MatchMemberByUsernameAsync(
+        AppDbContext db, object instance, int websiteId, CancellationToken ct)
+    {
+        if (instance is not Member member || string.IsNullOrWhiteSpace(member.Username))
+            return null;
+        var username = member.Username.Trim();
+        return await db.Members.FirstOrDefaultAsync(
+            m => m.WebsiteID == websiteId && m.Username == username, ct);
+    }
+
+    private static bool BelongsToOtherSite(TableShape shape, IReadOnlyDictionary<string, object?> values, int websiteId)
+    {
+        if (!shape.HasWebsiteColumn)
+            return false;
+        var id = AsInt(values.GetValueOrDefault(nameof(Website.WebsiteID)));
+        return id is int site && site > 0 && site != websiteId;
+    }
+
     private static bool BelongsToSite(TableShape shape, BagRow row, int websiteId)
     {
         foreach (var link in shape.WebsiteLinks)
@@ -2016,7 +2078,7 @@ public sealed class SitePackageService : ISitePackageService
 
     private sealed record JsonRow(string Pk, bool Shared, Dictionary<string, JsonElement> Values);
 
-    private sealed record PendingLink(object Entity, IForeignKey Fk, string OldKey);
+    private sealed record PendingLink(object Entity, IForeignKey Fk, string OldKey, bool SharedRow);
 
     private sealed record BlobJob(StorageProviderType Provider, string SettingsJson, int WebsiteId, string Path);
 
