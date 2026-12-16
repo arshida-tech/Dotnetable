@@ -221,6 +221,17 @@ public class AdminNotificationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task NotifySiteAdminsAsync_ContentComment_DoesNotSendTheGenericOwnerEmail()
+    {
+        await _service.NotifySiteAdminsAsync(
+            _website.WebsiteID, AdminNotificationType.ContentComment, "New comment", "A comment", "/content/comments", 4);
+
+        _emailMock.Verify(e => e.SendTemplateAsync(
+            It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<IDictionary<string, string>?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task NotifySiteAdminsAsync_EachSendGetsItsOwnSubject()
     {
         await SeedMemberAsync(isSiteAdmin: true, email: "a@test.com");

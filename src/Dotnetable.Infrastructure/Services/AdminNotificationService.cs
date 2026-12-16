@@ -204,8 +204,8 @@ public class AdminNotificationService : IAdminNotificationService
             }
         }
 
-        // Site reports already mail the owner with SiteReportNotification.
-        if (type == AdminNotificationType.SiteReport || !emailOk)
+        // These already mail the owner with their own template.
+        if (type is AdminNotificationType.SiteReport or AdminNotificationType.ContentComment || !emailOk)
             return;
 
         var owner = await SiteOwnerMail.ResolveAsync(context, websiteId, ct);

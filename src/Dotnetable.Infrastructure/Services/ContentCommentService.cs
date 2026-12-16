@@ -1,10 +1,16 @@
+using System.Globalization;
+using System.Net;
 using System.Net.Mail;
 using Dotnetable.Application.DTOs;
+using Dotnetable.Application.Email;
+using Dotnetable.Application.Instagram;
 using Dotnetable.Application.Interfaces;
+using Dotnetable.Application.Social;
 using Dotnetable.Domain.Entities;
 using Dotnetable.Domain.Enums;
 using Dotnetable.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Dotnetable.Infrastructure.Services;
 
@@ -17,11 +23,19 @@ public class ContentCommentService : IContentCommentService
 
     private readonly IDbContextFactory<AppDbContext> _contextFactory;
     private readonly IAdminNotificationService _notifications;
+    private readonly IEmailService _email;
+    private readonly ILogger<ContentCommentService> _logger;
 
-    public ContentCommentService(IDbContextFactory<AppDbContext> contextFactory, IAdminNotificationService notifications)
+    public ContentCommentService(
+        IDbContextFactory<AppDbContext> contextFactory,
+        IAdminNotificationService notifications,
+        IEmailService email,
+        ILogger<ContentCommentService> logger)
     {
         _contextFactory = contextFactory;
         _notifications = notifications;
+        _email = email;
+        _logger = logger;
     }
 
     public async Task<CommentSubmitResult> SubmitAsync(CommentSubmission submission, CancellationToken ct = default)
@@ -95,15 +109,19 @@ public class ContentCommentService : IContentCommentService
         _context.ContentComments.Add(comment);
         await _context.SaveChangesAsync(ct);
 
+        var place = await PlaceOfAsync(_context, submission.WebsiteId, comment.PostID, comment.PageID, ct);
         var preview = body.Length <= 180 ? body : body[..180];
+        var where = place.Url is null ? place.Title : $"{place.Title} ({place.Url})";
         await _notifications.NotifySiteAdminsAsync(
             submission.WebsiteId,
             AdminNotificationType.ContentComment,
             "New comment",
-            $"{name}: {preview}",
+            $"{name} commented on {where}: {preview}",
             "/content/comments",
             comment.ContentCommentID,
             ct);
+
+        await EmailManagerAsync(_context, comment, place, ct);
 
         return CommentSubmitResult.Ok(comment.ContentCommentID);
     }
@@ -245,6 +263,8 @@ public class ContentCommentService : IContentCommentService
         };
         _context.ContentComments.Add(reply);
         await _context.SaveChangesAsync(ct);
+
+        await EmailReplyAsync(_context, parent, reply, ct);
         return reply;
     }
 
@@ -276,6 +296,149 @@ public class ContentCommentService : IContentCommentService
         await _context.SaveChangesAsync(ct);
         return true;
     }
+
+    // ── Mail ────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// One email to the site manager (<c>Website.Email</c>, or website 1 when this site has none)
+    /// naming the post or page. Staff replies do not use this; they mail the person who was answered.
+    /// </summary>
+    private async Task EmailManagerAsync(AppDbContext context, ContentComment comment, CommentPlace place, CancellationToken ct)
+    {
+        var owner = await SiteOwnerMail.ResolveAsync(context, comment.WebsiteID, ct);
+        if (owner is null || !await _email.IsConfiguredAsync(comment.WebsiteID, ct))
+            return;
+
+        try
+        {
+            await _email.SendTemplateAsync(
+                comment.WebsiteID,
+                EmailTemplateKeys.CommentReceived,
+                owner.Email,
+                new Dictionary<string, string>
+                {
+                    ["ManagerName"] = WebUtility.HtmlEncode(owner.Name),
+                    ["AuthorName"] = WebUtility.HtmlEncode(comment.AuthorName),
+                    ["AuthorEmail"] = string.IsNullOrWhiteSpace(comment.AuthorEmail) ? "—" : WebUtility.HtmlEncode(comment.AuthorEmail.Trim()),
+                    ["ContentTitle"] = WebUtility.HtmlEncode(place.Title),
+                    ["MessageBody"] = HtmlText(comment.Body),
+                    ["PageUrl"] = place.Url ?? string.Empty,
+                    ["SentAt"] = AdminNotificationService.SubjectStamp(comment.ContentCommentID),
+                },
+                owner.LanguageCode,
+                ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to email comment {CommentId} to the site manager", comment.ContentCommentID);
+        }
+    }
+
+    /// <summary>
+    /// When staff reply to a comment that has an email, tell that person and link the public page
+    /// at the new reply. A missing or same address skips the send. A mail failure still keeps the reply.
+    /// </summary>
+    private async Task EmailReplyAsync(AppDbContext context, ContentComment parent, ContentComment reply, CancellationToken ct)
+    {
+        var to = parent.AuthorEmail?.Trim();
+        if (string.IsNullOrWhiteSpace(to) || !MailAddress.TryCreate(to, out _))
+            return;
+        if (string.Equals(to, reply.AuthorEmail?.Trim(), StringComparison.OrdinalIgnoreCase))
+            return;
+        if (!await _email.IsConfiguredAsync(reply.WebsiteID, ct))
+            return;
+
+        var place = await PlaceOfAsync(context, reply.WebsiteID, reply.PostID, reply.PageID, ct);
+        var pageUrl = place.Url is null
+            ? string.Empty
+            : place.Url + "#comment-" + reply.ContentCommentID.ToString(CultureInfo.InvariantCulture);
+
+        try
+        {
+            await _email.SendTemplateAsync(
+                reply.WebsiteID,
+                EmailTemplateKeys.CommentReply,
+                to,
+                new Dictionary<string, string>
+                {
+                    ["Name"] = WebUtility.HtmlEncode(parent.AuthorName),
+                    ["ReplyAuthor"] = WebUtility.HtmlEncode(reply.AuthorName),
+                    ["ContentTitle"] = WebUtility.HtmlEncode(place.Title),
+                    ["ReplyBody"] = HtmlText(reply.Body),
+                    ["PageUrl"] = pageUrl,
+                    ["SentAt"] = AdminNotificationService.SubjectStamp(reply.ContentCommentID),
+                },
+                parent.LanguageCode,
+                ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to email comment reply {CommentId} to {Email}", reply.ContentCommentID, to);
+        }
+    }
+
+    private async Task<CommentPlace> PlaceOfAsync(AppDbContext context, int websiteId, int? postId, int? pageId, CancellationToken ct)
+    {
+        var site = await context.Websites.AsNoTracking()
+            .Where(w => w.WebsiteID == websiteId)
+            .Select(w => new { w.WebsiteAddress, w.SocialLinkBaseUrl, w.SocialPostPath, w.SocialPagePath })
+            .FirstOrDefaultAsync(ct);
+
+        string title;
+        string? slug;
+        var isPost = postId is not null;
+        if (postId is int pid)
+        {
+            var row = await context.Posts.AsNoTracking()
+                .Where(p => p.PostID == pid)
+                .Select(p => new { p.Title, p.Slug })
+                .FirstOrDefaultAsync(ct);
+            title = string.IsNullOrWhiteSpace(row?.Title) ? "a post" : row!.Title.Trim();
+            slug = row?.Slug;
+        }
+        else if (pageId is int gid)
+        {
+            var row = await context.Pages.AsNoTracking()
+                .Where(p => p.PageID == gid)
+                .Select(p => new { p.Title, p.Slug })
+                .FirstOrDefaultAsync(ct);
+            title = string.IsNullOrWhiteSpace(row?.Title) ? "a page" : row!.Title.Trim();
+            slug = row?.Slug;
+        }
+        else
+        {
+            title = "the site";
+            slug = null;
+        }
+
+        string? url = null;
+        if (site is not null && !string.IsNullOrWhiteSpace(slug))
+        {
+            try
+            {
+                url = SocialLinkPaths.Build(
+                    site.WebsiteAddress,
+                    site.SocialLinkBaseUrl,
+                    isPost ? site.SocialPostPath : site.SocialPagePath,
+                    isPost ? SocialLinkPaths.DefaultPost : SocialLinkPaths.DefaultPage,
+                    slug);
+            }
+            catch (SocialPublishException)
+            {
+                url = null;
+            }
+        }
+
+        return new CommentPlace(title, url);
+    }
+
+    private static string HtmlText(string? value)
+    {
+        var encoded = WebUtility.HtmlEncode(value ?? string.Empty);
+        return encoded.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "<br>", StringComparison.Ordinal);
+    }
+
+    private sealed record CommentPlace(string Title, string? Url);
 
     // ── Helpers ─────────────────────────────────────────────────────
 

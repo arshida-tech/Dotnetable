@@ -19,6 +19,10 @@ public static class EmailTemplateKeys
     public const string AdminSiteNotification = "AdminSiteNotification";
     /// <summary>Sent to the website manager (<c>Website.Email</c>) when a visitor files a site report.</summary>
     public const string SiteReportNotification = "SiteReportNotification";
+    /// <summary>Sent to the author of a comment when a staff member replies and that author left an email.</summary>
+    public const string CommentReply = "CommentReply";
+    /// <summary>Sent to the website manager (<c>Website.Email</c>) when a visitor posts a comment.</summary>
+    public const string CommentReceived = "CommentReceived";
 }
 
 /// <summary>One built-in template shipped as the master website's default row.</summary>
@@ -199,6 +203,24 @@ public static class EmailTemplateDefaults
                 "<p style=\"margin:0 0 8px;\"><strong>{{Subject}}</strong></p>" +
                 Quote("{{MessageBody}}")),
             EmailAccountType.Info),
+
+        new(EmailTemplateKeys.CommentReply, "Comment — reply to the author",
+            "{{ReplyAuthor}} replied to your comment on {{SiteName}} — {{SentAt}}",
+            Layout("Reply to your comment",
+                "<p style=\"margin:0 0 12px;\">Hello <strong>{{Name}}</strong>,</p>" +
+                "<p style=\"margin:0 0 12px;\"><strong>{{ReplyAuthor}}</strong> replied to your comment on <strong>{{ContentTitle}}</strong>. Open the page to read it.</p>" +
+                Quote("{{ReplyBody}}") +
+                Button("{{PageUrl}}", "View the reply")),
+            EmailAccountType.NoReply),
+
+        new(EmailTemplateKeys.CommentReceived, "Comment — manager",
+            "New comment on {{ContentTitle}} — {{SiteName}} — {{SentAt}}",
+            Layout("New comment",
+                "<p style=\"margin:0 0 12px;\">Hello <strong>{{ManagerName}}</strong>,</p>" +
+                "<p style=\"margin:0 0 12px;\"><strong>{{AuthorName}}</strong> ({{AuthorEmail}}) left a comment on <strong>{{ContentTitle}}</strong>.</p>" +
+                Quote("{{MessageBody}}") +
+                Button("{{PageUrl}}", "Open the page")),
+            EmailAccountType.Info),
     ];
 
     /// <summary>
@@ -209,13 +231,39 @@ public static class EmailTemplateDefaults
     {
         subject = string.Empty;
         htmlBody = string.Empty;
-        if (!string.Equals(templateKey, EmailTemplateKeys.OrderShipped, StringComparison.OrdinalIgnoreCase))
-            return false;
         if (!OrderShipmentMessages.IsPersian(languageCode))
             return false;
-        if (!OrderShipmentMessages.TryGetEmailDefault(languageCode, out subject, out var inner))
-            return false;
-        htmlBody = Layout("سفارش ارسال شد", inner);
-        return true;
+
+        if (string.Equals(templateKey, EmailTemplateKeys.OrderShipped, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!OrderShipmentMessages.TryGetEmailDefault(languageCode, out subject, out var inner))
+                return false;
+            htmlBody = Layout("سفارش ارسال شد", inner);
+            return true;
+        }
+
+        if (string.Equals(templateKey, EmailTemplateKeys.CommentReply, StringComparison.OrdinalIgnoreCase))
+        {
+            subject = "به دیدگاه شما در {{SiteName}} پاسخ داده شد — {{SentAt}}";
+            htmlBody = Layout("پاسخ دیدگاه",
+                "<p style=\"margin:0 0 12px;\">سلام <strong>{{Name}}</strong>،</p>" +
+                "<p style=\"margin:0 0 12px;\"><strong>{{ReplyAuthor}}</strong> به دیدگاهی که روی <strong>{{ContentTitle}}</strong> نوشته بودید پاسخ داد. برای دیدن پاسخ، همان صفحه را باز کنید.</p>" +
+                Quote("{{ReplyBody}}") +
+                Button("{{PageUrl}}", "مشاهده پاسخ"));
+            return true;
+        }
+
+        if (string.Equals(templateKey, EmailTemplateKeys.CommentReceived, StringComparison.OrdinalIgnoreCase))
+        {
+            subject = "دیدگاه جدید روی {{ContentTitle}} — {{SiteName}} — {{SentAt}}";
+            htmlBody = Layout("دیدگاه جدید",
+                "<p style=\"margin:0 0 12px;\">سلام <strong>{{ManagerName}}</strong>،</p>" +
+                "<p style=\"margin:0 0 12px;\"><strong>{{AuthorName}}</strong> ({{AuthorEmail}}) روی <strong>{{ContentTitle}}</strong> دیدگاه گذاشته است.</p>" +
+                Quote("{{MessageBody}}") +
+                Button("{{PageUrl}}", "مشاهده صفحه"));
+            return true;
+        }
+
+        return false;
     }
 }

@@ -23,8 +23,9 @@ public class CommentsController : BaseController
     // Stops a script from posting a burst; the captcha is the real bot gate.
     private static readonly TimeSpan ThrottleWindow = TimeSpan.FromSeconds(15);
 
-    // One accepted comment per visitor per post or page. The storefront shows that comment back
-    // until the window ends; clearing the site cookie does not reset it when X-Client-Ip is sent.
+    // One accepted top-level comment per visitor per post or page. A reply to an approved comment
+    // is not locked. The storefront shows the top-level comment back until the window ends;
+    // clearing the site cookie does not reset it when X-Client-Ip is sent.
     private static readonly TimeSpan CommentLockWindow = TimeSpan.FromHours(24);
 
     private readonly IContentCommentService _comments;
@@ -95,11 +96,13 @@ public class CommentsController : BaseController
 
         // The storefront's server is the TCP peer, so the 24-hour lock uses only the headers that
         // identify the person. Falling back to the connection address would lock every visitor of that site.
+        // A reply (parent set) continues the thread and is not covered by that one-comment lock.
         var clientIp = ClientIp(Request);
         var visitorId = VisitorId(Request);
         var identity = clientId?.ToString() ?? visitorId ?? clientIp ?? HttpContext.Connection.RemoteIpAddress?.ToString();
+        var isReply = request.ParentCommentId is > 0;
         var dayKeys = LockKeys(website.WebsiteID, target, targetId, visitorId, clientIp, clientId).ToList();
-        if (dayKeys.Any(key => _cache.TryGetValue(key, out _)))
+        if (!isReply && dayKeys.Any(key => _cache.TryGetValue(key, out _)))
             return StatusCode(StatusCodes.Status429TooManyRequests, new { message = lockedMessage });
 
         var throttleKey = $"comment-throttle:{website.WebsiteID}:{target}:{targetId}:{identity}";
@@ -126,8 +129,11 @@ public class CommentsController : BaseController
 
         if (!string.IsNullOrEmpty(identity))
             _cache.Set(throttleKey, true, ThrottleWindow);
-        foreach (var key in dayKeys)
-            _cache.Set(key, true, CommentLockWindow);
+        if (!isReply)
+        {
+            foreach (var key in dayKeys)
+                _cache.Set(key, true, CommentLockWindow);
+        }
 
         return Ok(new { commentId = result.CommentId, status = "pending", message = pendingMessage });
     }

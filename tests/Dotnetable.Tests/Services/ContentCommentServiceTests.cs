@@ -1,4 +1,5 @@
 using Dotnetable.Application.DTOs;
+using Dotnetable.Application.Email;
 using Dotnetable.Application.Interfaces;
 using Dotnetable.Domain.Entities;
 using Dotnetable.Domain.Enums;
@@ -6,6 +7,7 @@ using Dotnetable.Infrastructure.Data;
 using Dotnetable.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
 
@@ -27,6 +29,7 @@ public class ContentCommentServiceTests : IDisposable
     private readonly RelationalTestDb _db;
     private readonly AppDbContext _context;
     private readonly Mock<IAdminNotificationService> _notifications = new();
+    private readonly Mock<IEmailService> _email = new();
     private readonly ContentCommentService _service;
 
     public ContentCommentServiceTests()
@@ -37,7 +40,13 @@ public class ContentCommentServiceTests : IDisposable
             It.IsAny<int>(), It.IsAny<AdminNotificationType>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
-        _service = new ContentCommentService(new TestDbContextFactory(_db.Options), _notifications.Object);
+        _email.Setup(e => e.IsConfiguredAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _email.Setup(e => e.SendTemplateAsync(
+            It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<IDictionary<string, string>?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        _service = new ContentCommentService(
+            new TestDbContextFactory(_db.Options), _notifications.Object, _email.Object, NullLogger<ContentCommentService>.Instance);
         Seed();
     }
 
@@ -119,7 +128,7 @@ public class ContentCommentServiceTests : IDisposable
             SiteId,
             AdminNotificationType.ContentComment,
             "New comment",
-            It.Is<string>(m => m.Contains("Nice post")),
+            It.Is<string>(m => m.Contains("Nice post") && m.Contains("Post " + OpenPostId)),
             "/content/comments",
             stored.ContentCommentID,
             It.IsAny<CancellationToken>()), Times.Once);
@@ -363,5 +372,147 @@ public class ContentCommentServiceTests : IDisposable
         var stored = await _context.ContentComments.AsNoTracking().SingleAsync();
         stored.Status.Should().Be((byte)ModerationStatus.Rejected);
         stored.ModeratedByMemberID.Should().Be(MemberId);
+    }
+
+    [Fact]
+    public async Task Visitor_Comment_Emails_The_Site_Manager_With_The_Page()
+    {
+        SeedSite(SiteId, "comments.test", "manager@comments.test", "fa");
+        _email.Setup(e => e.IsConfiguredAsync(SiteId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await _service.SubmitAsync(Guest(CommentTarget.Post, OpenPostId, email: "guest@example.com", name: "Neda"));
+
+        result.Success.Should().BeTrue(result.Error);
+        _email.Verify(e => e.SendTemplateAsync(
+            SiteId,
+            EmailTemplateKeys.CommentReceived,
+            "manager@comments.test",
+            It.Is<IDictionary<string, string>>(t =>
+                t["AuthorName"] == "Neda"
+                && t["AuthorEmail"] == "guest@example.com"
+                && t["ContentTitle"] == "Post " + OpenPostId
+                && t["MessageBody"] == "Nice post"
+                && t["PageUrl"] == "https://comments.test/Blog/Post/p" + OpenPostId
+                && t["SentAt"].Contains("#" + result.CommentId)),
+            "fa",
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Visitor_Comment_On_A_Page_Uses_The_Page_Address()
+    {
+        SeedSite(SiteId, "https://pages.test/ignored", "manager@comments.test", "en");
+        _email.Setup(e => e.IsConfiguredAsync(SiteId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        var result = await _service.SubmitAsync(Guest(CommentTarget.Page, OpenPageId, name: "Neda"));
+
+        result.Success.Should().BeTrue(result.Error);
+        _email.Verify(e => e.SendTemplateAsync(
+            SiteId,
+            EmailTemplateKeys.CommentReceived,
+            "manager@comments.test",
+            It.Is<IDictionary<string, string>>(t =>
+                t["AuthorEmail"] == "—"
+                && t["PageUrl"] == "https://pages.test/page/pg" + OpenPageId),
+            "en",
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Visitor_Comment_Without_Mail_Still_Saves_When_The_Manager_Email_Fails()
+    {
+        SeedSite(SiteId, "comments.test", "manager@comments.test", "en");
+        _email.Setup(e => e.IsConfiguredAsync(SiteId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _email.Setup(e => e.SendTemplateAsync(
+            It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<IDictionary<string, string>?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("smtp down"));
+
+        var result = await _service.SubmitAsync(Guest(CommentTarget.Post, OpenPostId));
+
+        result.Success.Should().BeTrue(result.Error);
+        (await _context.ContentComments.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Visitor_Comment_Skips_The_Manager_Email_When_Smtp_Is_Off()
+    {
+        SeedSite(SiteId, "comments.test", "manager@comments.test", "en");
+
+        var result = await _service.SubmitAsync(Guest(CommentTarget.Post, OpenPostId, email: "guest@example.com"));
+
+        result.Success.Should().BeTrue(result.Error);
+        _email.Verify(e => e.SendTemplateAsync(
+            It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<IDictionary<string, string>?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Staff_Reply_Emails_The_Author_With_A_Link_To_The_Reply()
+    {
+        SeedSite(SiteId, "comments.test", "manager@comments.test", "en");
+        _context.Languages.Add(new Language
+        {
+            WebsiteID = SiteId, LanguageCode = "fa", LanguageCodeISO = "fa", Name = "Persian",
+            Priority = 1, IsDefault = false, Active = true,
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        _email.Setup(e => e.IsConfiguredAsync(SiteId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var parent = await _service.SubmitAsync(Guest(CommentTarget.Page, OpenPageId, email: "guest@example.com", name: "Neda", language: "fa"));
+        parent.Success.Should().BeTrue(parent.Error);
+        _email.Invocations.Clear();
+
+        var reply = await _service.ReplyAsync(SiteId, parent.CommentId!.Value, MemberId, "Thanks for writing");
+
+        reply.Should().NotBeNull();
+        _email.Verify(e => e.SendTemplateAsync(
+            SiteId,
+            EmailTemplateKeys.CommentReply,
+            "guest@example.com",
+            It.Is<IDictionary<string, string>>(t =>
+                t["Name"] == "Neda"
+                && t["ReplyAuthor"] == "Site Editor"
+                && t["ReplyBody"] == "Thanks for writing"
+                && t["PageUrl"] == "https://comments.test/page/pg" + OpenPageId + "#comment-" + reply!.ContentCommentID),
+            "fa",
+            It.IsAny<CancellationToken>()), Times.Once);
+        _email.Verify(e => e.SendTemplateAsync(
+            It.IsAny<int>(), EmailTemplateKeys.CommentReceived, It.IsAny<string>(),
+            It.IsAny<IDictionary<string, string>?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Staff_Reply_Skips_Email_When_The_Author_Left_None_Or_The_Same_Address()
+    {
+        SeedSite(SiteId, "comments.test", "manager@comments.test", "en");
+        _email.Setup(e => e.IsConfiguredAsync(SiteId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var noEmail = await _service.SubmitAsync(Guest(CommentTarget.Post, OpenPostId));
+        _email.Invocations.Clear();
+
+        (await _service.ReplyAsync(SiteId, noEmail.CommentId!.Value, MemberId, "Hello")).Should().NotBeNull();
+        _email.Verify(e => e.SendTemplateAsync(
+            It.IsAny<int>(), EmailTemplateKeys.CommentReply, It.IsAny<string>(),
+            It.IsAny<IDictionary<string, string>?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        var same = await _service.SubmitAsync(Guest(CommentTarget.Post, OpenPostId, "Second", email: "editor@example.com"));
+        _email.Invocations.Clear();
+        (await _service.ReplyAsync(SiteId, same.CommentId!.Value, MemberId, "Hello again")).Should().NotBeNull();
+        _email.Verify(e => e.SendTemplateAsync(
+            It.IsAny<int>(), EmailTemplateKeys.CommentReply, It.IsAny<string>(),
+            It.IsAny<IDictionary<string, string>?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private void SeedSite(int websiteId, string address, string email, string language)
+    {
+        _context.Websites.Add(new Website
+        {
+            WebsiteID = websiteId, TradeName = "Comments", WebsiteAddress = address, AuthCode = Guid.NewGuid(),
+            Active = true, Manager = "Manager", Mobile = "1", Email = email,
+            RegisterDate = DateOnly.FromDateTime(DateTime.UtcNow), DefaultLanguageCode = language,
+            DefaultCurrencyCode = "IRR", BrandName = "Comments",
+        });
+        _context.SaveChanges();
+        _context.ChangeTracker.Clear();
     }
 }

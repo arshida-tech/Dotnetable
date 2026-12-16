@@ -91,6 +91,18 @@ public class EmailTemplateServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Comment_Templates_Use_Persian_Copy_When_The_Site_Has_No_Override()
+    {
+        var reply = await _service.GetAsync(WebsiteId, EmailTemplateKeys.CommentReply, "fa");
+        reply!.Subject.Should().Contain("پاسخ داده شد");
+        reply.HtmlBody.Should().Contain("مشاهده پاسخ");
+
+        var received = await _service.GetAsync(WebsiteId, EmailTemplateKeys.CommentReceived, "fa");
+        received!.Subject.Should().Contain("دیدگاه جدید");
+        received.HtmlBody.Should().Contain("{{AuthorName}}");
+    }
+
+    [Fact]
     public async Task SetTranslationsAsync_BlankSubject_RemovesTranslation()
     {
         await _service.SetTranslationsAsync(WebsiteId, EmailTemplateKeys.Welcome, new Dictionary<string, (string, string)>
