@@ -403,6 +403,12 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<WebsiteLicense> WebsiteLicenses { get; set; }
 
+    public virtual DbSet<SiteCreditAccount> SiteCreditAccounts { get; set; }
+
+    public virtual DbSet<SiteCreditEntry> SiteCreditEntries { get; set; }
+
+    public virtual DbSet<SiteCreditTopUp> SiteCreditTopUps { get; set; }
+
     public virtual DbSet<WebsiteStorageSetting> WebsiteStorageSettings { get; set; }
 
     public virtual DbSet<WebsiteTheme> WebsiteThemes { get; set; }
@@ -5149,6 +5155,87 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.ImageFileID)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_WebsiteLicenses_FileRecords");
+        });
+
+        modelBuilder.Entity<SiteCreditAccount>(entity =>
+        {
+            entity.HasIndex(e => e.WebsiteID, "UX_SiteCreditAccounts_WebsiteID").IsUnique();
+            entity.HasIndex(e => e.CurrencyCode, "IX_SiteCreditAccounts_CurrencyCode");
+
+            entity.Property(e => e.Balance).HasColumnType("decimal(18, 4)");
+            entity.Property(e => e.CurrencyCode)
+                .HasMaxLength(3)
+                .IsUnicode(false)
+                .IsFixedLength();
+            entity.Property(e => e.UpdatedAtUtc).HasPrecision(0);
+
+            entity.HasOne(d => d.Website).WithOne(p => p.SiteCreditAccount)
+                .HasForeignKey<SiteCreditAccount>(d => d.WebsiteID)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_SiteCreditAccounts_Websites");
+
+            entity.HasOne(d => d.CurrencyCodeNavigation).WithMany()
+                .HasForeignKey(d => d.CurrencyCode)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_SiteCreditAccounts_Currencies");
+        });
+
+        modelBuilder.Entity<SiteCreditEntry>(entity =>
+        {
+            entity.HasIndex(e => e.WebsiteID, "IX_SiteCreditEntries_WebsiteID");
+            entity.HasIndex(e => e.PaymentID, "IX_SiteCreditEntries_PaymentID");
+            entity.HasIndex(e => e.MemberID, "IX_SiteCreditEntries_MemberID");
+
+            entity.Property(e => e.Amount).HasColumnType("decimal(18, 4)");
+            entity.Property(e => e.BalanceAfter).HasColumnType("decimal(18, 4)");
+            entity.Property(e => e.ServiceKey)
+                .HasMaxLength(40)
+                .IsUnicode(false);
+            entity.Property(e => e.Description).HasMaxLength(300);
+            entity.Property(e => e.CreatedAtUtc).HasPrecision(0);
+
+            entity.HasOne(d => d.Website).WithMany(p => p.SiteCreditEntries)
+                .HasForeignKey(d => d.WebsiteID)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_SiteCreditEntries_Websites");
+
+            entity.HasOne(d => d.Payment).WithMany(p => p.SiteCreditEntries)
+                .HasForeignKey(d => d.PaymentID)
+                .HasConstraintName("FK_SiteCreditEntries_Payments");
+
+            entity.HasOne(d => d.Member).WithMany()
+                .HasForeignKey(d => d.MemberID)
+                .HasConstraintName("FK_SiteCreditEntries_Members");
+        });
+
+        modelBuilder.Entity<SiteCreditTopUp>(entity =>
+        {
+            entity.HasIndex(e => e.PaymentID, "UX_SiteCreditTopUps_PaymentID").IsUnique();
+            entity.HasIndex(e => e.WebsiteID, "IX_SiteCreditTopUps_WebsiteID");
+            entity.HasIndex(e => e.MemberID, "IX_SiteCreditTopUps_MemberID");
+
+            entity.Property(e => e.Amount).HasColumnType("decimal(18, 4)");
+            entity.Property(e => e.CurrencyCode)
+                .HasMaxLength(3)
+                .IsUnicode(false)
+                .IsFixedLength();
+            entity.Property(e => e.CreatedAtUtc).HasPrecision(0);
+            entity.Property(e => e.CreditedAtUtc).HasPrecision(0);
+
+            entity.HasOne(d => d.Payment).WithOne(p => p.SiteCreditTopUp)
+                .HasForeignKey<SiteCreditTopUp>(d => d.PaymentID)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_SiteCreditTopUps_Payments");
+
+            entity.HasOne(d => d.Website).WithMany(p => p.SiteCreditTopUps)
+                .HasForeignKey(d => d.WebsiteID)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_SiteCreditTopUps_Websites");
+
+            entity.HasOne(d => d.Member).WithMany()
+                .HasForeignKey(d => d.MemberID)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_SiteCreditTopUps_Members");
         });
 
         modelBuilder.Entity<WebsiteStorageSetting>(entity =>

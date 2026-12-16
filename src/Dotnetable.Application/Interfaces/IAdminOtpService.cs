@@ -14,6 +14,9 @@ public enum AdminOtpAudience
 public static class AdminOtpPurposes
 {
     public const string SitePackagePurge = "site-package-purge";
+
+    /// <summary>Manual increase of a website's credit with website 1.</summary>
+    public const string SiteCreditGrant = "site-credit-grant";
 }
 
 /// <summary>Asks <see cref="IAdminOtpService"/> to mail a fresh code.</summary>

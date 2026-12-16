@@ -14,6 +14,7 @@
 @inject IPageLocalizer Loc
 @inject NavigationManager Nav
 @inject Dotnetable.Application.Interfaces.ILanguageService LanguageService
+@inject Dotnetable.Application.Interfaces.ISiteCreditService SiteCredit
 
 <MudRTLProvider RightToLeft="@_isRtl">
 <MudPopoverProvider />
@@ -31,6 +32,15 @@
                     <MudIconButton Icon="@Icons.Material.Filled.Search" Color="Color.Default" OnClick="OpenSearchPalette" />
                 </MudTooltip>
                 <MudSpacer />
+                @if (_credit is not null)
+                {
+                    <MudButton Href="/site-credit" Variant="Variant.Outlined"
+                               Color="@(_credit.Balance < 0 ? Color.Error : Color.Primary)"
+                               Size="Size.Small" Class="me-2"
+                               StartIcon="@Icons.Material.Filled.AccountBalanceWallet">
+                        @Loc["site_credit.balance", "Balance"] @_credit.Balance.ToString("N0") @_credit.CurrencyCode
+                    </MudButton>
+                }
                 <MudMenu Class="me-1">
                     <ActivatorContent>
                         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Class="cursor-pointer">
@@ -165,6 +175,7 @@
     private bool _isDarkMode;
     private bool _isMaster;
     private bool _isVendorMember;
+    private Dotnetable.Application.DTOs.SiteCreditBalanceDto? _credit;
     private bool _isRtl;
     private string _skinId = AdminSkinCatalog.DefaultId;
     private AdminSkin _skin = AdminSkinCatalog.Get(AdminSkinCatalog.DefaultId);
@@ -191,6 +202,13 @@
         var user = (await AuthStateProvider.GetAuthenticationStateAsync()).User;
         _isMaster = user.HasClaim(AdminClaimTypes.Master, "true");
         _isVendorMember = user.HasClaim(c => c.Type == AdminClaimTypes.VendorId);
+        if (!_isMaster && !_isVendorMember
+            && int.TryParse(user.FindFirst(AdminClaimTypes.WebsiteId)?.Value, out var creditWebsiteId)
+            && creditWebsiteId > 1)
+        {
+            try { _credit = await SiteCredit.GetBalanceAsync(creditWebsiteId); }
+            catch { _credit = null; }
+        }
         UiModeState.Initialize(AdminClaimTypes.GetUiMode(user));
         UiModeState.Changed += StateHasChanged;
         AvatarState.Changed += OnAvatarChanged;

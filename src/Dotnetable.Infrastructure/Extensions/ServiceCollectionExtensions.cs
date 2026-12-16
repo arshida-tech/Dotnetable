@@ -200,6 +200,7 @@ public static class ServiceCollectionExtensions
 
         // E-commerce: customer wallets, withdrawals, bank accounts.
         services.AddScoped<IClientWalletService, ClientWalletService>();
+        services.AddScoped<ISiteCreditService, SiteCreditService>();
         services.AddScoped<IClientWalletWithdrawalService, ClientWalletWithdrawalService>();
         services.AddScoped<IClientBankAccountService, ClientBankAccountService>();
 

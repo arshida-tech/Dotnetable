@@ -366,6 +366,12 @@ public partial class Website
 
     public virtual ICollection<WebsiteLicense> WebsiteLicenses { get; set; } = new List<WebsiteLicense>();
 
+    public virtual SiteCreditAccount? SiteCreditAccount { get; set; }
+
+    public virtual ICollection<SiteCreditEntry> SiteCreditEntries { get; set; } = new List<SiteCreditEntry>();
+
+    public virtual ICollection<SiteCreditTopUp> SiteCreditTopUps { get; set; } = new List<SiteCreditTopUp>();
+
     public virtual ICollection<WebsiteRedirect> WebsiteRedirects { get; set; } = new List<WebsiteRedirect>();
 
     public virtual ICollection<WebsiteScript> WebsiteScripts { get; set; } = new List<WebsiteScript>();

@@ -75,6 +75,19 @@
     {
         @* ── Full site admin menu (filtered by UiMode × website type × roles) ── *@
 
+        @if (_isMaster)
+        {
+            <MudNavLink Href="/site-credit/manage" Icon="@Icons.Material.Filled.AccountBalanceWallet">
+                @L["site_credit.manage", "Site accounts"]
+            </MudNavLink>
+        }
+        else
+        {
+            <MudNavLink Href="/site-credit" Icon="@Icons.Material.Filled.AccountBalanceWallet">
+                @L["site_credit", "Site credit"]
+            </MudNavLink>
+        }
+
         @if (NavSurface.Shows(AdminNavArea.Users) && (_canMembers || _canClients || _canPolicies || _canLoginLogs || _isMaster))
         {
             <span class="app-nav-label">@L["nav.management", "Management"]</span>

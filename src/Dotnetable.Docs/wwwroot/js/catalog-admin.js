@@ -2877,6 +2877,30 @@ window.DOCS_ADMIN = {
           related: ["withdrawals", "payments", "wallet-detail", "support-desk", "clients"],
         },
         {
+          id: "site-credit",
+          title: { en: "Site credit", fa: "اعتبار سایت" },
+          adminPath: "/site-credit",
+          summary: {
+            en: "Each website's balance with website 1. The signed-in site sees it in the top bar and can pay online to add credit. Website 1 bills support, shared SMS, and other services from that balance.",
+            fa: "مانده هر سایت نزد سایت ۱. سایت واردشده آن را بالای پنل می‌بیند و آنلاین شارژ می‌کند. سایت ۱ هزینه پشتیبانی، پیامک اشتراکی و خدمات دیگر را از همین مانده کم می‌کند.",
+          },
+          purpose: {
+            en: "Settle platform services without a separate invoice thread. A negative balance is money the site still owes.",
+            fa: "تسویه خدمات پلتفرم بدون ردیف فاکتور جدا. مانده منفی یعنی سایت هنوز بدهکار است.",
+          },
+          howTo: [
+            {
+              en: "Open Site credit from the top bar. Enter an amount, pick website 1's gateway, and pay. On return the balance updates once.",
+              fa: "از نوار بالا اعتبار سایت را باز کنید. مبلغ را بنویسید، درگاه سایت ۱ را انتخاب کنید و پرداخت کنید. بعد از بازگشت، مانده یک بار زیاد می‌شود.",
+            },
+            {
+              en: "Website 1 → Site accounts. Add credit only after the code emailed to website 1 managers. Charge a service to deduct it.",
+              fa: "سایت ۱ → حساب سایت‌ها. افزایش اعتبار فقط بعد از کدی که به ایمیل مدیران سایت ۱ می‌رود. برای کسر، خدمت را شارژ کنید.",
+            },
+          ],
+          related: ["payments", "payment-gateways", "wallets"],
+        },
+        {
           id: "wallet-detail",
           title: { en: "Client wallet detail", fa: "جزئیات کیف پول مشتری" },
           adminPath: "/wallets/client",

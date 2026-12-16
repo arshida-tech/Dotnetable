@@ -73,6 +73,10 @@ public partial class Payment
 
     public virtual ICollection<PaymentRefund> PaymentRefunds { get; set; } = new List<PaymentRefund>();
 
+    public virtual SiteCreditTopUp? SiteCreditTopUp { get; set; }
+
+    public virtual ICollection<SiteCreditEntry> SiteCreditEntries { get; set; } = new List<SiteCreditEntry>();
+
     public virtual FileRecord? ReceiptFile { get; set; }
 
     public virtual ICollection<SettlementItem> SettlementItems { get; set; } = new List<SettlementItem>();

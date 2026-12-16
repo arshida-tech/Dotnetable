@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216090848_AddWebsiteLicenses";
+    public override string LastMigrationId => "20261216180038_AddSiteCredit";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -8409,6 +8409,142 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ShortLinks");
             });
 
+        modelBuilder.Entity("Dotnetable.Domain.Entities.SiteCreditAccount", b =>
+            {
+                var siteCreditAccountID = b.Property<int>("SiteCreditAccountID")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(siteCreditAccountID);
+
+                b.Property<decimal>("Balance")
+                    .HasColumnType("decimal(18, 4)");
+
+                b.Property<string>("CurrencyCode")
+                    .IsRequired()
+                    .HasMaxLength(3)
+                    .IsUnicode(false)
+                    .HasColumnType("character(3)")
+                    .IsFixedLength();
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasPrecision(0)
+                    .HasColumnType("timestamp(0) with time zone");
+
+                b.Property<int>("WebsiteID")
+                    .HasColumnType("integer");
+
+                b.HasKey("SiteCreditAccountID");
+
+                b.HasIndex(new[] { "CurrencyCode" }, "IX_SiteCreditAccounts_CurrencyCode");
+
+                b.HasIndex(new[] { "WebsiteID" }, "UX_SiteCreditAccounts_WebsiteID")
+                    .IsUnique();
+
+                b.ToTable("SiteCreditAccounts");
+            });
+
+        modelBuilder.Entity("Dotnetable.Domain.Entities.SiteCreditEntry", b =>
+            {
+                var siteCreditEntryID = b.Property<int>("SiteCreditEntryID")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(siteCreditEntryID);
+
+                b.Property<decimal>("Amount")
+                    .HasColumnType("decimal(18, 4)");
+
+                b.Property<decimal>("BalanceAfter")
+                    .HasColumnType("decimal(18, 4)");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasPrecision(0)
+                    .HasColumnType("timestamp(0) with time zone");
+
+                b.Property<string>("Description")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
+                b.Property<byte>("Kind")
+                    .HasColumnType("smallint");
+
+                b.Property<int?>("MemberID")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("PaymentID")
+                    .HasColumnType("integer");
+
+                b.Property<string>("ServiceKey")
+                    .HasMaxLength(40)
+                    .IsUnicode(false)
+                    .HasColumnType("character varying(40)");
+
+                b.Property<int>("WebsiteID")
+                    .HasColumnType("integer");
+
+                b.HasKey("SiteCreditEntryID");
+
+                b.HasIndex(new[] { "MemberID" }, "IX_SiteCreditEntries_MemberID");
+
+                b.HasIndex(new[] { "PaymentID" }, "IX_SiteCreditEntries_PaymentID");
+
+                b.HasIndex(new[] { "WebsiteID" }, "IX_SiteCreditEntries_WebsiteID");
+
+                b.ToTable("SiteCreditEntries");
+            });
+
+        modelBuilder.Entity("Dotnetable.Domain.Entities.SiteCreditTopUp", b =>
+            {
+                var siteCreditTopUpID = b.Property<int>("SiteCreditTopUpID")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(siteCreditTopUpID);
+
+                b.Property<decimal>("Amount")
+                    .HasColumnType("decimal(18, 4)");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasPrecision(0)
+                    .HasColumnType("timestamp(0) with time zone");
+
+                b.Property<DateTime?>("CreditedAtUtc")
+                    .HasPrecision(0)
+                    .HasColumnType("timestamp(0) with time zone");
+
+                b.Property<string>("CurrencyCode")
+                    .IsRequired()
+                    .HasMaxLength(3)
+                    .IsUnicode(false)
+                    .HasColumnType("character(3)")
+                    .IsFixedLength();
+
+                b.Property<int>("MemberID")
+                    .HasColumnType("integer");
+
+                b.Property<int>("PaymentID")
+                    .HasColumnType("integer");
+
+                b.Property<byte>("Status")
+                    .HasColumnType("smallint");
+
+                b.Property<int>("WebsiteID")
+                    .HasColumnType("integer");
+
+                b.HasKey("SiteCreditTopUpID");
+
+                b.HasIndex(new[] { "MemberID" }, "IX_SiteCreditTopUps_MemberID");
+
+                b.HasIndex(new[] { "WebsiteID" }, "IX_SiteCreditTopUps_WebsiteID");
+
+                b.HasIndex(new[] { "PaymentID" }, "UX_SiteCreditTopUps_PaymentID")
+                    .IsUnique();
+
+                b.ToTable("SiteCreditTopUps");
+            });
+
         modelBuilder.Entity("Dotnetable.Domain.Entities.SiteReport", b =>
             {
                 var siteReportID = b.Property<int>("SiteReportID")
@@ -14887,6 +15023,77 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Website");
             });
 
+        modelBuilder.Entity("Dotnetable.Domain.Entities.SiteCreditAccount", b =>
+            {
+                b.HasOne("Dotnetable.Domain.Entities.Currency", "CurrencyCodeNavigation")
+                    .WithMany()
+                    .HasForeignKey("CurrencyCode")
+                    .IsRequired()
+                    .HasConstraintName("FK_SiteCreditAccounts_Currencies");
+
+                b.HasOne("Dotnetable.Domain.Entities.Website", "Website")
+                    .WithOne("SiteCreditAccount")
+                    .HasForeignKey("Dotnetable.Domain.Entities.SiteCreditAccount", "WebsiteID")
+                    .IsRequired()
+                    .HasConstraintName("FK_SiteCreditAccounts_Websites");
+
+                b.Navigation("CurrencyCodeNavigation");
+
+                b.Navigation("Website");
+            });
+
+        modelBuilder.Entity("Dotnetable.Domain.Entities.SiteCreditEntry", b =>
+            {
+                b.HasOne("Dotnetable.Domain.Entities.Member", "Member")
+                    .WithMany()
+                    .HasForeignKey("MemberID")
+                    .HasConstraintName("FK_SiteCreditEntries_Members");
+
+                b.HasOne("Dotnetable.Domain.Entities.Payment", "Payment")
+                    .WithMany("SiteCreditEntries")
+                    .HasForeignKey("PaymentID")
+                    .HasConstraintName("FK_SiteCreditEntries_Payments");
+
+                b.HasOne("Dotnetable.Domain.Entities.Website", "Website")
+                    .WithMany("SiteCreditEntries")
+                    .HasForeignKey("WebsiteID")
+                    .IsRequired()
+                    .HasConstraintName("FK_SiteCreditEntries_Websites");
+
+                b.Navigation("Member");
+
+                b.Navigation("Payment");
+
+                b.Navigation("Website");
+            });
+
+        modelBuilder.Entity("Dotnetable.Domain.Entities.SiteCreditTopUp", b =>
+            {
+                b.HasOne("Dotnetable.Domain.Entities.Member", "Member")
+                    .WithMany()
+                    .HasForeignKey("MemberID")
+                    .IsRequired()
+                    .HasConstraintName("FK_SiteCreditTopUps_Members");
+
+                b.HasOne("Dotnetable.Domain.Entities.Payment", "Payment")
+                    .WithOne("SiteCreditTopUp")
+                    .HasForeignKey("Dotnetable.Domain.Entities.SiteCreditTopUp", "PaymentID")
+                    .IsRequired()
+                    .HasConstraintName("FK_SiteCreditTopUps_Payments");
+
+                b.HasOne("Dotnetable.Domain.Entities.Website", "Website")
+                    .WithMany("SiteCreditTopUps")
+                    .HasForeignKey("WebsiteID")
+                    .IsRequired()
+                    .HasConstraintName("FK_SiteCreditTopUps_Websites");
+
+                b.Navigation("Member");
+
+                b.Navigation("Payment");
+
+                b.Navigation("Website");
+            });
+
         modelBuilder.Entity("Dotnetable.Domain.Entities.SiteReport", b =>
             {
                 b.HasOne("Dotnetable.Domain.Entities.WebsiteClient", "WebsiteClient")
@@ -16456,6 +16663,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("PaymentRefunds");
 
                 b.Navigation("SettlementItems");
+
+                b.Navigation("SiteCreditEntries");
+
+                b.Navigation("SiteCreditTopUp");
             });
 
         modelBuilder.Entity("Dotnetable.Domain.Entities.PaymentGateway", b =>
@@ -16885,6 +17096,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("SettlementWebsites");
 
                 b.Navigation("ShippingMethods");
+
+                b.Navigation("SiteCreditAccount");
+
+                b.Navigation("SiteCreditEntries");
+
+                b.Navigation("SiteCreditTopUps");
 
                 b.Navigation("SiteReports");
 

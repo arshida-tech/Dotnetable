@@ -32,6 +32,7 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
     private readonly IOrderService _orders;
     private readonly IFinancialLedgerService _ledger;
     private readonly IClientWalletService _wallet;
+    private readonly ISiteCreditService _siteCredit;
     private readonly ILogger<OnlinePaymentService> _logger;
 
     public OnlinePaymentService(
@@ -40,6 +41,7 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
         IOrderService orders,
         IFinancialLedgerService ledger,
         IClientWalletService wallet,
+        ISiteCreditService siteCredit,
         ILogger<OnlinePaymentService> logger)
     {
         _contextFactory = contextFactory;
@@ -47,6 +49,7 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
         _orders = orders;
         _ledger = ledger;
         _wallet = wallet;
+        _siteCredit = siteCredit;
         _logger = logger;
     }
 
@@ -327,6 +330,11 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
             return;
         if (payment.Status != (byte)PaymentStatus.Paid)
             return;
+        if (await _siteCredit.IsSiteCreditPaymentAsync(payment.PaymentID, ct))
+        {
+            await _siteCredit.ApplyVerifiedPaymentAsync(payment.PaymentID, ct);
+            return;
+        }
         if (await context.QuizAttempts.AnyAsync(a => a.PaymentID == payment.PaymentID, ct))
             return;
         if (payment.ClientWalletTransactionID is not null)

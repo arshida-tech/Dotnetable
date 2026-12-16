@@ -1,0 +1,220 @@
+@page "/site-credit"
+@page "/site-credit/return"
+@attribute [Authorize]
+@using Microsoft.AspNetCore.WebUtilities
+@inject ISiteCreditService Credits
+@inject IOnlinePaymentService Payments
+@inject AuthenticationStateProvider AuthState
+@inject IPageLocalizer L
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<DNPageTitle Title=@L["site_credit", "Site credit"] />
+
+@if (_isMaster)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else if (_blocked)
+{
+    <MudAlert Severity="Severity.Info">@L["site_credit.unavailable", "This account is for the website, not a shop seller."]</MudAlert>
+}
+else
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4 flex-wrap gap-2">
+        <MudStack Spacing="0">
+            <MudText Typo="Typo.h5" Class="fw-bold">@L["site_credit", "Site credit"]</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                @L["site_credit.subtitle", "Balance with website 1. Top up online, then support, shared SMS, and other services are paid from it."]
+            </MudText>
+        </MudStack>
+        <MudPaper Elevation="0" Class="pa-3 rounded-lg" Style="min-width:180px;">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">@L["site_credit.balance", "Balance"]</MudText>
+            <MudText Typo="Typo.h5" Color="@(_balance < 0 ? Color.Error : Color.Primary)" Class="fw-bold">
+                @Money(_balance) @_currency
+            </MudText>
+        </MudPaper>
+    </MudStack>
+
+    <MudGrid>
+        <MudItem xs="12" md="5">
+            <MudPaper Elevation="0" Class="app-card rounded-lg pa-4">
+                <MudText Typo="Typo.subtitle1" Class="fw-bold mb-3">@L["site_credit.topup", "Add credit"]</MudText>
+                @if (_gateways.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Warning">
+                        @L["site_credit.no_gateway", "Website 1 has no active payment gateway yet."]
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudNumericField T="decimal" @bind-Value="_amount" Label="@L["amount", "Amount"]" Min="0" Variant="Variant.Outlined" Class="mb-3" />
+                    <MudSelect T="int" @bind-Value="_gatewayId" Label="@L["payment_gateway", "Payment gateway"]" Variant="Variant.Outlined" Class="mb-3">
+                        @foreach (var gateway in _gateways)
+                        {
+                            <MudSelectItem T="int" Value="@gateway.PaymentGatewayID">@gateway.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudStack Row="true" Spacing="2">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="StartAsync">
+                            @L["site_credit.pay", "Pay online"]
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="ConfirmLatestAsync">
+                            @L["site_credit.confirm", "Confirm last payment"]
+                        </MudButton>
+                    </MudStack>
+                }
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="7">
+            <MudPaper Elevation="0" Class="app-card rounded-lg pa-4">
+                <MudText Typo="Typo.subtitle1" Class="fw-bold mb-3">@L["site_credit.ledger", "Statement"]</MudText>
+                @if (_entries.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">@L["site_credit.empty", "No movements yet."]</MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Hover="true">
+                        <thead>
+                            <tr>
+                                <th>@L["date", "Date"]</th>
+                                <th>@L["description", "Description"]</th>
+                                <th style="text-align:end">@L["amount", "Amount"]</th>
+                                <th style="text-align:end">@L["site_credit.balance", "Balance"]</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in _entries)
+                            {
+                                <tr>
+                                    <td>@row.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                                    <td>
+                                        @row.Description
+                                        @if (!string.IsNullOrEmpty(row.ServiceKey))
+                                        {
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary">@ServiceLabel(row.ServiceKey)</MudText>
+                                        }
+                                    </td>
+                                    <td style="text-align:end" class="@(row.Amount < 0 ? "mud-error-text" : null)">@Money(row.Amount)</td>
+                                    <td style="text-align:end">@Money(row.BalanceAfter)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private bool _isMaster;
+    private bool _blocked;
+    private bool _busy;
+    private int _websiteId;
+    private int _memberId;
+    private decimal _amount = 1000;
+    private decimal _balance;
+    private string _currency = "";
+    private int _gatewayId;
+    private List<PaymentGatewayInfo> _gateways = new();
+    private IReadOnlyList<SiteCreditEntryDto> _entries = Array.Empty<SiteCreditEntryDto>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _isMaster = user.HasClaim(AdminClaimTypes.Master, "true");
+        if (user.HasClaim(c => c.Type == AdminClaimTypes.VendorId))
+        {
+            _blocked = true;
+            return;
+        }
+        if (_isMaster)
+        {
+            Nav.NavigateTo("/site-credit/manage");
+            return;
+        }
+        if (!int.TryParse(user.FindFirst(AdminClaimTypes.WebsiteId)?.Value, out _websiteId) || _websiteId <= 0)
+            return;
+        _ = int.TryParse(user.FindFirst(AdminClaimTypes.MemberId)?.Value, out _memberId);
+
+        await ReloadAsync();
+
+        var query = QueryHelpers.ParseQuery(Nav.ToAbsoluteUri(Nav.Uri).Query);
+        var authority = First(query, "Authority", "authority", "trackId", "token", "trans_id", "refId", "refid");
+        if (!string.IsNullOrWhiteSpace(authority))
+            await FinishAsync(authority);
+    }
+
+    private async Task ReloadAsync()
+    {
+        var balance = await Credits.GetBalanceAsync(_websiteId);
+        _balance = balance.Balance;
+        _currency = balance.CurrencyCode;
+        _entries = await Credits.GetEntriesAsync(_websiteId);
+        _gateways = (await Payments.GetAvailableAsync(AppConstants.MasterWebsiteId)).ToList();
+        if (_gatewayId == 0 && _gateways.Count > 0)
+            _gatewayId = _gateways[0].PaymentGatewayID;
+    }
+
+    private async Task StartAsync()
+    {
+        _busy = true;
+        try
+        {
+            var returnUrl = Nav.ToAbsoluteUri("site-credit/return").ToString();
+            var result = await Credits.StartTopUpAsync(_websiteId, _memberId, _amount, _gatewayId, returnUrl);
+            if (!result.Success || string.IsNullOrWhiteSpace(result.RedirectUrl))
+            {
+                Snackbar.Add(result.Error ?? L["site_credit.pay_failed", "The payment could not be started."], Severity.Error);
+                return;
+            }
+            if (!string.Equals(result.Method, "GET", StringComparison.OrdinalIgnoreCase))
+            {
+                Snackbar.Add(L["site_credit.get_only", "This gateway needs a form post. Choose a redirect gateway."], Severity.Warning);
+                return;
+            }
+            Nav.NavigateTo(result.RedirectUrl, forceLoad: true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task ConfirmLatestAsync() => FinishAsync(null);
+
+    private async Task FinishAsync(string? authority)
+    {
+        _busy = true;
+        try
+        {
+            var result = await Credits.CompleteTopUpAsync(_websiteId, callerIsMaster: false, authority);
+            if (!result.Ok)
+                Snackbar.Add(result.Error ?? L["site_credit.not_confirmed", "The payment is not confirmed yet."], Severity.Warning);
+            else
+                Snackbar.Add(L["site_credit.credited", "Credit added."], Severity.Success);
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string? First(Dictionary<string, Microsoft.Extensions.Primitives.StringValues> query, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (query.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value))
+                return value.ToString();
+        }
+        return null;
+    }
+
+    private string ServiceLabel(string key) =>
+        SiteCreditServiceKeys.All.FirstOrDefault(s => s.Key == key)?.Label ?? key;
+
+    private static string Money(decimal value) => value.ToString("N2");
+}

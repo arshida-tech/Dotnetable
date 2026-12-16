@@ -1,0 +1,220 @@
+@page "/site-credit/manage"
+@attribute [Authorize]
+@inject ISiteCreditService Credits
+@inject AuthenticationStateProvider AuthState
+@inject IPageLocalizer L
+@inject ISnackbar Snackbar
+
+<DNPageTitle Title=@L["site_credit.manage", "Site accounts"] />
+
+@if (!_isMaster)
+{
+    <MudAlert Severity="Severity.Warning">@L["site_credit.master_only", "Only website 1 can manage these accounts."]</MudAlert>
+}
+else
+{
+    <MudStack Spacing="0" Class="mb-4">
+        <MudText Typo="Typo.h5" Class="fw-bold">@L["site_credit.manage", "Site accounts"]</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            @L["site_credit.manage_subtitle", "Add credit only after the code emailed to website 1 managers. Charges for support, shared SMS, and other services are deducted here."]
+        </MudText>
+    </MudStack>
+
+    <MudGrid>
+        <MudItem xs="12" md="5">
+            <MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-4">
+                <MudText Typo="Typo.subtitle1" Class="fw-bold mb-3">@L["site_credit.grant", "Add credit"]</MudText>
+                <MudSelect T="int" @bind-Value="_grantWebsiteId" Label="@L["website", "Website"]" Variant="Variant.Outlined" Class="mb-3" Disabled="@(_challenge is not null)">
+                    @foreach (var site in _rows)
+                    {
+                        <MudSelectItem T="int" Value="@site.WebsiteId">@site.TradeName</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudNumericField T="decimal" @bind-Value="_grantAmount" Label="@L["amount", "Amount"]" Min="0" Variant="Variant.Outlined" Class="mb-3" Disabled="@(_challenge is not null)" />
+                <MudTextField @bind-Value="_grantNote" Label="@L["description", "Description"]" Variant="Variant.Outlined" Lines="2" Class="mb-3" Disabled="@(_challenge is not null)" />
+                @if (_challenge is null)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_busy" OnClick="SendCodeAsync">
+                        @L["site_credit.send_code", "Email confirmation code"]
+                    </MudButton>
+                }
+                else
+                {
+                    <MudAlert Severity="Severity.Info" Class="mb-3">
+                        @string.Format(L["site_credit.code_sent", "Code sent for {0} {1} to {2}. A new amount needs a new code."],
+                            _challenge.Amount.ToString("N2"), _challenge.CurrencyCode, string.Join(", ", _challenge.SentTo))
+                    </MudAlert>
+                    <MudTextField @bind-Value="_code" Label="@L["site_credit.code", "Confirmation code"]" Variant="Variant.Outlined" Class="mb-3" />
+                    <MudStack Row="true" Spacing="2">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="ApplyGrantAsync">
+                            @L["site_credit.apply_grant", "Add credit"]
+                        </MudButton>
+                        <MudButton Variant="Variant.Text" Disabled="_busy" OnClick="ResetGrant">
+                            @L["cancel", "Cancel"]
+                        </MudButton>
+                    </MudStack>
+                }
+            </MudPaper>
+
+            <MudPaper Elevation="0" Class="app-card rounded-lg pa-4">
+                <MudText Typo="Typo.subtitle1" Class="fw-bold mb-3">@L["site_credit.charge", "Charge a service"]</MudText>
+                <MudSelect T="int" @bind-Value="_chargeWebsiteId" Label="@L["website", "Website"]" Variant="Variant.Outlined" Class="mb-3">
+                    @foreach (var site in _rows)
+                    {
+                        <MudSelectItem T="int" Value="@site.WebsiteId">@site.TradeName</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSelect T="string" @bind-Value="_serviceKey" Label="@L["site_credit.service", "Service"]" Variant="Variant.Outlined" Class="mb-3">
+                    @foreach (var service in SiteCreditServiceKeys.All)
+                    {
+                        <MudSelectItem T="string" Value="@service.Key">@L["site_credit.service." + service.Key, service.Label]</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudNumericField T="decimal" @bind-Value="_chargeAmount" Label="@L["amount", "Amount"]" Min="0" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="_chargeNote" Label="@L["description", "Description"]" Variant="Variant.Outlined" Lines="2" Class="mb-3" />
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" Disabled="_busy" OnClick="ChargeAsync">
+                    @L["site_credit.charge_now", "Deduct from balance"]
+                </MudButton>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="7">
+            <MudPaper Elevation="0" Class="app-card rounded-lg pa-4">
+                @if (_loading)
+                {
+                    <MudProgressLinear Indeterminate="true" Class="mb-3" />
+                }
+                <MudSimpleTable Dense="true" Hover="true">
+                    <thead>
+                        <tr>
+                            <th>@L["website", "Website"]</th>
+                            <th>@L["address", "Address"]</th>
+                            <th style="text-align:end">@L["site_credit.balance", "Balance"]</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in _rows)
+                        {
+                            <tr>
+                                <td>@row.TradeName</td>
+                                <td>@row.WebsiteAddress</td>
+                                <td style="text-align:end" class="@(row.Balance < 0 ? "mud-error-text" : null)">
+                                    @row.Balance.ToString("N2") @row.CurrencyCode
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private bool _isMaster;
+    private bool _loading = true;
+    private bool _busy;
+    private int _actorWebsiteId;
+    private int _memberId;
+    private int _grantWebsiteId;
+    private int _chargeWebsiteId;
+    private decimal _grantAmount;
+    private decimal _chargeAmount;
+    private string _grantNote = "";
+    private string _chargeNote = "";
+    private string _code = "";
+    private string _serviceKey = SiteCreditServiceKeys.AnnualSupport;
+    private SiteCreditGrantChallengeDto? _challenge;
+    private IReadOnlyList<SiteCreditAccountRowDto> _rows = Array.Empty<SiteCreditAccountRowDto>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _isMaster = user.HasClaim(AdminClaimTypes.Master, "true");
+        _ = int.TryParse(user.FindFirst(AdminClaimTypes.WebsiteId)?.Value, out _actorWebsiteId);
+        _ = int.TryParse(user.FindFirst(AdminClaimTypes.MemberId)?.Value, out _memberId);
+        if (_isMaster)
+            await ReloadAsync();
+        _loading = false;
+    }
+
+    private async Task ReloadAsync()
+    {
+        _rows = await Credits.ListAccountsAsync();
+        if (_grantWebsiteId == 0 && _rows.Count > 0)
+            _grantWebsiteId = _rows[0].WebsiteId;
+        if (_chargeWebsiteId == 0 && _rows.Count > 0)
+            _chargeWebsiteId = _rows[0].WebsiteId;
+    }
+
+    private async Task SendCodeAsync()
+    {
+        _busy = true;
+        try
+        {
+            var sent = await Credits.SendGrantCodeAsync(_actorWebsiteId, _grantWebsiteId, _grantAmount, _grantNote);
+            if (!sent.Ok || sent.Challenge is null)
+            {
+                Snackbar.Add(sent.Error ?? L["site_credit.code_failed", "The code could not be sent."], Severity.Error);
+                return;
+            }
+            _challenge = sent.Challenge;
+            if (!sent.Challenge.NewlySent)
+                Snackbar.Add(L["site_credit.code_reused", "A code was sent a moment ago. It still applies to the amount shown."], Severity.Info);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ApplyGrantAsync()
+    {
+        if (_challenge is null)
+            return;
+        _busy = true;
+        try
+        {
+            var result = await Credits.ApplyGrantAsync(_actorWebsiteId, _memberId, _challenge.ChallengeId, _code);
+            if (!result.Ok)
+            {
+                Snackbar.Add(result.Error ?? L["site_credit.grant_failed", "Credit was not added."], Severity.Error);
+                return;
+            }
+            Snackbar.Add(L["site_credit.credited", "Credit added."], Severity.Success);
+            ResetGrant();
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ResetGrant()
+    {
+        _challenge = null;
+        _code = "";
+    }
+
+    private async Task ChargeAsync()
+    {
+        _busy = true;
+        try
+        {
+            var result = await Credits.ChargeAsync(
+                _actorWebsiteId, _memberId, _chargeWebsiteId, _chargeAmount, _serviceKey, _chargeNote);
+            if (!result.Ok)
+            {
+                Snackbar.Add(result.Error ?? L["site_credit.charge_failed", "The charge was not saved."], Severity.Error);
+                return;
+            }
+            Snackbar.Add(L["site_credit.charged", "Charged."], Severity.Success);
+            _chargeNote = "";
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
