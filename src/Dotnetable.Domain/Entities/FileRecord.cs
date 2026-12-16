@@ -121,6 +121,8 @@ public partial class FileRecord
 
     public virtual ICollection<Website> WebsiteDarkBackgroundImageFiles { get; set; } = new List<Website>();
 
+    public virtual ICollection<WebsiteLicense> WebsiteLicenses { get; set; } = new List<WebsiteLicense>();
+
     public virtual WebsiteStorageSetting WebsiteStorageSettings { get; set; } = null!;
 
     public virtual ICollection<WebsiteWatermarkSetting> WebsiteWatermarkSettings { get; set; } = new List<WebsiteWatermarkSetting>();

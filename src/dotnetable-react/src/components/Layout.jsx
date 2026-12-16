@@ -129,12 +129,28 @@ export default function Layout() {
             )}
           </div>
         </div>
+        {site?.licenses?.length > 0 && (
+          <div className="container footer-licenses">
+            {site.licenses.map((license) => (
+              <a key={`${license.type}-${license.priority}-${license.link}`}
+                 referrerPolicy="origin" target="_blank" href={license.link}>
+                <img referrerPolicy="origin" src={license.image} alt={licenseAlt(license.type)} />
+              </a>
+            ))}
+          </div>
+        )}
         <div className="container" style={{ marginTop: 24 }}>
           <small className="muted">© {new Date().getFullYear()} {brand}. All rights reserved.</small>
         </div>
       </footer>
     </>
   );
+}
+
+function licenseAlt(type) {
+  if (type === 1) return 'eNamad';
+  if (type === 2) return 'Samandehi';
+  return '';
 }
 
 function cssImage(url) {

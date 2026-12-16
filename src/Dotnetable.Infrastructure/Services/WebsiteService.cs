@@ -2,6 +2,7 @@ using Dotnetable.Application;
 using Dotnetable.Application.Authorization;
 using Dotnetable.Application.DTOs;
 using Dotnetable.Application.Interfaces;
+using Dotnetable.Application.Licenses;
 using Dotnetable.Domain;
 using Dotnetable.Domain.Entities;
 using Dotnetable.Domain.Enums;
@@ -325,6 +326,7 @@ public class WebsiteService : IWebsiteService
             .Include(w => w.BackgroundImageFile)
             .Include(w => w.DarkBackgroundImageFile)
             .Include(w => w.WebsiteSocialLinks)
+            .Include(w => w.WebsiteLicenses).ThenInclude(l => l.ImageFile)
             .Include(w => w.WebsiteContactInfos).ThenInclude(c => c.WebsiteContactInfoTranslations)
             .Include(w => w.WebsiteSeoSettings)
             .FirstOrDefaultAsync(w => w.WebsiteID == websiteId, ct);
@@ -367,7 +369,38 @@ public class WebsiteService : IWebsiteService
                 .OrderBy(c => c.SortOrder).ThenBy(c => c.WebsiteContactInfoID)
                 .Select(c => ProjectContactInfo(c, languageCode))
                 .ToList(),
+            Licenses = ProjectLicenses(website.WebsiteLicenses),
         };
+    }
+
+    /// <summary>
+    /// Footer badges that are still in date and have a safe link plus a public image.
+    /// Title, issuer code and expiry are not part of this payload.
+    /// </summary>
+    private static List<SiteLicenseDto> ProjectLicenses(IEnumerable<WebsiteLicense> licenses)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        return licenses
+            .Where(l => SiteLicenseRules.IsCurrent(l.ExpiresOn, today))
+            .OrderBy(l => l.Priority)
+            .ThenBy(l => l.WebsiteLicenseID)
+            .Select(l =>
+            {
+                var link = SiteLicenseRules.NormalizeLink(l.Link);
+                var image = l.ImageFile?.CNDUrl;
+                if (string.IsNullOrWhiteSpace(image)) image = l.ImageFile?.ThumbnailCDN;
+                if (link is null || !SiteLicenseRules.IsPublicImage(image)) return null;
+                return new SiteLicenseDto
+                {
+                    Link = link,
+                    Image = image!.Trim(),
+                    Type = l.LicenseType,
+                    Priority = l.Priority,
+                };
+            })
+            .Where(l => l is not null)
+            .Select(l => l!)
+            .ToList();
     }
 
     /// <summary>Starts from the row's default-language fields, then overlays each field independently

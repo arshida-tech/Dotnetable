@@ -797,7 +797,35 @@ window.DOCS_ADMIN = {
               fa: "ردیف‌های لوکیشن به‌جای مقدار متنی آزاد، یک جفت عرض/طول جغرافیایی می‌گیرند — مختصات ساده، نه لینک گوگل‌مپ یا نقشه دیگر — تا صفحه عمومی بتواند برای هر ارائه‌دهنده نقشه‌ای که سایت استفاده می‌کند (فعلاً OpenStreetMap) لینک یا نقشه بسازد، بدون نیاز به وارد کردن دوباره داده در آینده.",
             },
           ],
-          related: ["website-social", "website-seo"],
+          related: ["website-social", "website-seo", "website-licenses"],
+        },
+        {
+          id: "website-licenses",
+          title: { en: "Site permits", fa: "مجوزهای سایت" },
+          adminPath: "/website/licenses",
+          summary: {
+            en: "eNamad, Samandehi and other badges. The public footer receives the link, image, type and display priority.",
+            fa: "اینماد، ساماندهی و نشان‌های مشابه. فوتر عمومی فقط لینک، عکس، نوع و اولویت نمایش را می‌گیرد.",
+          },
+          purpose: {
+            en: "Keep the issuer code and expiry in the admin, and render a badge in the footer without pasting HTML into the theme.",
+            fa: "کد صادرکننده و تاریخ انقضا در ادمین می‌ماند و نشان در فوتر رندر می‌شود، بدون چسباندن HTML داخل قالب.",
+          },
+          howTo: [
+            {
+              en: "Open Website → Site permits. Choose the type, title, link, a separate code, an image, a display priority (lower numbers appear first) and an optional expiry date.",
+              fa: "Website → Site permits را باز کنید. نوع، عنوان، لینک، کد جدا، عکس، اولویت نمایش (عدد کوچکتر زودتر می‌آید) و در صورت نیاز تاریخ انقضا را وارد کنید.",
+            },
+            {
+              en: "If the issuer gave you an HTML tag, paste it and use Read link and code. Upload your own badge image; the image inside the tag is not used.",
+              fa: "اگر صادرکننده یک تگ HTML داده، آن را بچسبانید و «خواندن لینک و کد» را بزنید. عکس نشان را خودتان بارگذاری کنید؛ عکس داخل تگ استفاده نمی‌شود.",
+            },
+            {
+              en: "After the expiry date the badge leaves the public site info. The row stays in the admin and is marked expired.",
+              fa: "بعد از تاریخ انقضا نشان از اطلاعات عمومی سایت حذف می‌شود. ردیف در ادمین می‌ماند و منقضی علامت می‌خورد.",
+            },
+          ],
+          related: ["website-contact-info", "website-social"],
         },
         {
           id: "website-api-key",

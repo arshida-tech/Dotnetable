@@ -401,6 +401,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<WebsiteSocialLink> WebsiteSocialLinks { get; set; }
 
+    public virtual DbSet<WebsiteLicense> WebsiteLicenses { get; set; }
+
     public virtual DbSet<WebsiteStorageSetting> WebsiteStorageSettings { get; set; }
 
     public virtual DbSet<WebsiteTheme> WebsiteThemes { get; set; }
@@ -5127,6 +5129,26 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.WebsiteID)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_WebsiteSocialLinks_Websites");
+        });
+
+        modelBuilder.Entity<WebsiteLicense>(entity =>
+        {
+            entity.HasIndex(e => e.WebsiteID, "IX_WebsiteLicenses_WebsiteID");
+            entity.HasIndex(e => e.ImageFileID, "IX_WebsiteLicenses_ImageFileID");
+
+            entity.Property(e => e.Title).HasMaxLength(80);
+            entity.Property(e => e.Link).HasMaxLength(1000);
+            entity.Property(e => e.Code).HasMaxLength(128);
+
+            entity.HasOne(d => d.Website).WithMany(p => p.WebsiteLicenses)
+                .HasForeignKey(d => d.WebsiteID)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_WebsiteLicenses_Websites");
+
+            entity.HasOne(d => d.ImageFile).WithMany(p => p.WebsiteLicenses)
+                .HasForeignKey(d => d.ImageFileID)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_WebsiteLicenses_FileRecords");
         });
 
         modelBuilder.Entity<WebsiteStorageSetting>(entity =>

@@ -20,6 +20,10 @@ public static class AdminPolicies
     /// <see cref="RoleKeys.WebsiteContactEdit"/> a site owner can be granted on its own.</summary>
     public const string WebsiteContactAccess = "WebsiteContactAccess";
 
+    /// <summary>Site permits page: the broad website-settings key, or
+    /// <see cref="RoleKeys.WebsiteLicenseEdit"/> on its own.</summary>
+    public const string WebsiteLicenseAccess = "WebsiteLicenseAccess";
+
     /// <summary>
     /// Public site profile (name, logo, favicon, colors, tax identity, extra storefront text).
     /// Website editors already had the broad key; <see cref="RoleKeys.WebsiteProfile"/> is the
@@ -57,6 +61,9 @@ public static class AdminPolicies
 
         options.AddPolicy(WebsiteContactAccess, p =>
             p.RequireAssertion(ctx => Allows(ctx.User, RoleKeys.WebsiteEdit) || Allows(ctx.User, RoleKeys.WebsiteContactEdit)));
+
+        options.AddPolicy(WebsiteLicenseAccess, p =>
+            p.RequireAssertion(ctx => Allows(ctx.User, RoleKeys.WebsiteEdit) || Allows(ctx.User, RoleKeys.WebsiteLicenseEdit)));
 
         options.AddPolicy(WebsiteProfileAccess, p =>
             p.RequireAssertion(ctx => Allows(ctx.User, RoleKeys.WebsiteEdit) || Allows(ctx.User, RoleKeys.WebsiteProfile)));

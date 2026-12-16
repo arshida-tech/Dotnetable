@@ -47,6 +47,12 @@ public interface IWebsiteSettingService
     /// map (a blank title removes that language's translation; a blank value falls back to the row's default value).</summary>
     Task SetContactInfoTranslationsAsync(int contactInfoId, IReadOnlyDictionary<string, (string Title, string? GroupTitle, string? Value)> byLanguage, CancellationToken ct = default);
 
+    // Site permits (eNamad, Samandehi, …) rendered in the public footer.
+    Task<PagedResult<WebsiteLicense>> GetLicensesPagedAsync(int websiteId, GridQuery query, CancellationToken ct = default);
+    Task<WebsiteLicense> CreateLicenseAsync(WebsiteLicense license, CancellationToken ct = default);
+    Task UpdateLicenseAsync(WebsiteLicense license, CancellationToken ct = default);
+    Task DeleteLicenseAsync(int id, CancellationToken ct = default);
+
     // Watermark Settings (one row per website)
     Task<WebsiteWatermarkSetting?> GetWatermarkSettingAsync(int websiteId, CancellationToken ct = default);
     Task SaveWatermarkSettingAsync(WebsiteWatermarkSetting setting, CancellationToken ct = default);

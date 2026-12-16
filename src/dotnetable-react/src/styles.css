@@ -109,6 +109,8 @@ img { max-width: 100%; }
 }
 .site-footer .cols { display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .site-footer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.footer-licenses { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 24px; }
+.footer-licenses img { height: 80px; width: auto; background: #fff; border-radius: 6px; cursor: pointer; }
 
 .slideshow { width: 100%; }
 

@@ -5,8 +5,9 @@ namespace Dotnetable.API.Controllers;
 
 /// <summary>
 /// Public branding/identity of the caller website (resolved from the <c>X-Website-Key</c> header):
-/// brand name, logo, contact details, social links and SEO defaults. The Web/React layouts render
-/// from this instead of hardcoded placeholder text.
+/// brand name, logo, contact details, social links, footer permits and SEO defaults. The Web/React
+/// layouts render from this instead of hardcoded placeholder text. Permits publish link, image,
+/// type and display priority only.
 /// </summary>
 public class SiteInfoController : BaseController
 {

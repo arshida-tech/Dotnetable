@@ -45,6 +45,21 @@ public sealed class SiteInfoDto
 
     public List<SocialLinkDto> SocialLinks { get; init; } = new();
     public List<ContactInfoDto> ContactInfos { get; init; } = new();
+
+    /// <summary>Footer trust badges. Each item is a link, an image, a type and a display priority.</summary>
+    public List<SiteLicenseDto> Licenses { get; init; } = new();
+}
+
+/// <summary>
+/// A published permit badge. Title, issuer code and expiry stay in the admin.
+/// <see cref="Type"/> is <see cref="Domain.Enums.SiteLicenseType"/>.
+/// </summary>
+public sealed class SiteLicenseDto
+{
+    public string Link { get; init; } = string.Empty;
+    public string Image { get; init; } = string.Empty;
+    public byte Type { get; init; }
+    public int Priority { get; init; }
 }
 
 public sealed class SocialLinkDto

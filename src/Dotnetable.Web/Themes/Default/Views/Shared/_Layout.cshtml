@@ -43,6 +43,14 @@
     // is published here and sent back as the RequestVerificationToken header.
     var antiforgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
 }
+@functions {
+    private static string LicenseAlt(byte type) => type switch
+    {
+        1 => "eNamad",
+        2 => "Samandehi",
+        _ => "",
+    };
+}
 <!DOCTYPE html>
 <html lang="@(currentLang?.Code ?? site?.DefaultLanguageCode ?? "en")">
 <head>
@@ -368,6 +376,17 @@
             {
                 <div class="mt-4">
                     @await Html.PartialAsync("_Advertisements", footerAds, new ViewDataDictionary(ViewData) { ["AdsModifier"] = "footer" })
+                </div>
+            }
+            @if (site?.Licenses is { Count: > 0 })
+            {
+                <div class="footer-licenses">
+                    @foreach (var license in site.Licenses)
+                    {
+                        <a referrerpolicy="origin" target="_blank" href="@license.Link">
+                            <img referrerpolicy="origin" src="@license.Image" alt="@LicenseAlt(license.Type)" />
+                        </a>
+                    }
                 </div>
             }
             <div class="footer-bottom d-flex flex-column flex-md-row justify-content-between align-items-center gap-2">

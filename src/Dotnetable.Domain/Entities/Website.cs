@@ -364,6 +364,8 @@ public partial class Website
 
     public virtual ICollection<WebsiteIP> WebsiteIPs { get; set; } = new List<WebsiteIP>();
 
+    public virtual ICollection<WebsiteLicense> WebsiteLicenses { get; set; } = new List<WebsiteLicense>();
+
     public virtual ICollection<WebsiteRedirect> WebsiteRedirects { get; set; } = new List<WebsiteRedirect>();
 
     public virtual ICollection<WebsiteScript> WebsiteScripts { get; set; } = new List<WebsiteScript>();

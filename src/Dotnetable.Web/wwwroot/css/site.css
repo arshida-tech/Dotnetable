@@ -173,6 +173,8 @@ a { text-decoration: none; }
 .site-footer h5 { color: #fff; font-weight: 700; margin-bottom: 1.2rem; }
 .site-footer a { color: rgba(255, 255, 255, .7); }
 .site-footer a:hover { color: var(--site-accent); }
+.site-footer .footer-licenses { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-top: 2rem; }
+.site-footer .footer-licenses img { height: 80px; width: auto; background: #fff; border-radius: 6px; cursor: pointer; }
 .site-footer .footer-bottom { border-top: 1px solid rgba(255, 255, 255, .1); margin-top: 2.5rem; padding-top: 1.5rem; }
 
 /* ---------- Auth modal ---------- */

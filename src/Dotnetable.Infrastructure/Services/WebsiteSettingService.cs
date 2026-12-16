@@ -1,6 +1,8 @@
 using Dotnetable.Application.DTOs;
 using Dotnetable.Application.Interfaces;
+using Dotnetable.Application.Licenses;
 using Dotnetable.Application.Seo;
+using Dotnetable.Domain.Enums;
 using Dotnetable.Domain.Entities;
 using Dotnetable.Infrastructure.Data;
 using Dotnetable.Infrastructure.Extensions;
@@ -412,6 +414,84 @@ public class WebsiteSettingService : IWebsiteSettingService
         }
 
         await _context.SaveChangesAsync(ct);
+    }
+
+    // ── Site permits ─────────────────────────────────────────────────
+
+    public async Task<PagedResult<WebsiteLicense>> GetLicensesPagedAsync(int websiteId, GridQuery query, CancellationToken ct = default)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(ct);
+
+        var q = context.WebsiteLicenses.AsNoTracking()
+            .Include(x => x.ImageFile)
+            .Where(x => x.WebsiteID == websiteId);
+
+        if (query.GetSearch(nameof(WebsiteLicense.Title)) is string title)
+            q = q.Where(x => x.Title.Contains(title));
+
+        var total = await q.CountAsync(ct);
+        var items = await q
+            .ApplyOrderBy(query.OrderBy, nameof(WebsiteLicense.Priority))
+            .Skip(query.Skip).Take(query.Take)
+            .ToListAsync(ct);
+
+        return new PagedResult<WebsiteLicense> { Items = items, TotalCount = total };
+    }
+
+    public async Task<WebsiteLicense> CreateLicenseAsync(WebsiteLicense license, CancellationToken ct = default)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(ct);
+        await NormalizeLicenseAsync(context, license, ct);
+        context.WebsiteLicenses.Add(license);
+        await context.SaveChangesAsync(ct);
+        return license;
+    }
+
+    public async Task UpdateLicenseAsync(WebsiteLicense license, CancellationToken ct = default)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(ct);
+        var existing = await context.WebsiteLicenses
+            .FirstOrDefaultAsync(x => x.WebsiteLicenseID == license.WebsiteLicenseID, ct)
+            ?? throw new InvalidOperationException("License was not found.");
+        if (existing.WebsiteID != license.WebsiteID)
+            throw new InvalidOperationException("License belongs to another website.");
+
+        await NormalizeLicenseAsync(context, license, ct);
+        existing.LicenseType = license.LicenseType;
+        existing.Title = license.Title;
+        existing.Link = license.Link;
+        existing.Code = license.Code;
+        existing.ImageFileID = license.ImageFileID;
+        existing.Priority = license.Priority;
+        existing.ExpiresOn = license.ExpiresOn;
+        await context.SaveChangesAsync(ct);
+    }
+
+    public async Task DeleteLicenseAsync(int id, CancellationToken ct = default)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(ct);
+        var entity = await context.WebsiteLicenses.FindAsync([id], ct);
+        if (entity is null) return;
+        context.WebsiteLicenses.Remove(entity);
+        await context.SaveChangesAsync(ct);
+    }
+
+    private static async Task NormalizeLicenseAsync(AppDbContext context, WebsiteLicense license, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(typeof(SiteLicenseType), license.LicenseType))
+            throw new InvalidOperationException("Choose a license type.");
+
+        license.Title = SiteLicenseRules.NormalizeTitle(license.Title)
+            ?? throw new InvalidOperationException("Title is required.");
+        license.Link = SiteLicenseRules.NormalizeLink(license.Link)
+            ?? throw new InvalidOperationException("Link must be an http or https address.");
+        license.Code = SiteLicenseRules.NormalizeCode(license.Code);
+        if (license.Priority < 0) license.Priority = 0;
+
+        var imageOk = await context.FileRecords.AsNoTracking().AnyAsync(
+            f => f.FileRecordID == license.ImageFileID && f.WebsiteID == license.WebsiteID && !f.IsDeleted, ct);
+        if (!imageOk)
+            throw new InvalidOperationException("Choose an image from this website.");
     }
 
 }

@@ -39,6 +39,9 @@ public static class RoleKeys
     // ── Contact info: phones, emails, addresses, hours (admin) — its own key for the same reason ─
     public const string WebsiteContactEdit = "contactinfo.edit";
 
+    /// <summary>Footer permits (eNamad, Samandehi and similar). Separate from IP and script access.</summary>
+    public const string WebsiteLicenseEdit = "licenses.edit";
+
     /// <summary>
     /// Public face of the signed-in website: name, logo, favicon, colors, tax identity and the
     /// extra storefront sentences. Does not unlock IP lists, scripts, the API key, or other sites.

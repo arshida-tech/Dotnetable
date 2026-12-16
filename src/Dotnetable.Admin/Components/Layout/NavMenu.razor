@@ -108,7 +108,7 @@
             </MudNavGroup>
         }
 
-        @if (NavSurface.Shows(AdminNavArea.Website) && (_canWebsite || _canWebsiteProfile || _canWebsiteSocial || _canWebsiteContact || _canLocalization || _canSocialPublish || _isMaster))
+        @if (NavSurface.Shows(AdminNavArea.Website) && (_canWebsite || _canWebsiteProfile || _canWebsiteSocial || _canWebsiteContact || _canWebsiteLicense || _canLocalization || _canSocialPublish || _isMaster))
         {
             <MudNavGroup Title="@L["website", "Website"]" Icon="@Icons.Material.Filled.WebAsset"
                          Expanded="@IsGroupActive("/websites", "/website/", "/content-languages")">
@@ -171,6 +171,11 @@
                 <AuthorizeView Policy="@AdminPolicies.WebsiteContactAccess" Context="wsc">
                     <MudNavLink Href="/website/contact-info" Icon="@Icons.Material.Filled.ContactPhone">
                         @L["contact_info", "Contact Info"]
+                    </MudNavLink>
+                </AuthorizeView>
+                <AuthorizeView Policy="@AdminPolicies.WebsiteLicenseAccess" Context="wsl">
+                    <MudNavLink Href="/website/licenses" Icon="@Icons.Material.Filled.Verified">
+                        @L["site_licenses", "Site permits"]
                     </MudNavLink>
                 </AuthorizeView>
                 <AuthorizeView Policy="@RoleKeys.LocalizationEdit" Context="loc">
@@ -581,6 +586,7 @@
     private bool _canWebsiteProfile;
     private bool _canWebsiteSocial;
     private bool _canWebsiteContact;
+    private bool _canWebsiteLicense;
     private bool _canSocialPublish;
     private bool _canLocalization;
     private bool _canPosts;
@@ -626,6 +632,7 @@
             _canWebsiteProfile = _canWebsite || AdminPolicies.Allows(user, RoleKeys.WebsiteProfile);
             _canWebsiteSocial = _canWebsite || AdminPolicies.Allows(user, RoleKeys.WebsiteSocialEdit);
             _canWebsiteContact = _canWebsite || AdminPolicies.Allows(user, RoleKeys.WebsiteContactEdit);
+            _canWebsiteLicense = _canWebsite || AdminPolicies.Allows(user, RoleKeys.WebsiteLicenseEdit);
             _canSocialPublish = _canWebsite
                 || AdminPolicies.Allows(user, RoleKeys.PostsEdit)
                 || AdminPolicies.Allows(user, RoleKeys.ProductsEdit);

@@ -1742,10 +1742,10 @@ window.DOCS_API = {
           id: "site-info",
           title: { en: "Site info", fa: "اطلاعات سایت" },
           summary: {
-            en: "Brand, logo, contact, social, SEO defaults for the website key.",
-            fa: "برند، لوگو، تماس، اجتماعی، پیش‌فرض SEO برای کلید وب‌سایت.",
+            en: "Brand, logo, contact, social, footer permits, SEO defaults for the website key.",
+            fa: "برند، لوگو، تماس، اجتماعی، مجوزهای فوتر، پیش‌فرض SEO برای کلید وب‌سایت.",
           },
-          relatedAdmin: ["websites", "website-seo", "website-social", "website-contact-info"],
+          relatedAdmin: ["websites", "website-seo", "website-social", "website-contact-info", "website-licenses"],
           endpoints: [
             {
               title: { en: "Get site info", fa: "گرفتن اطلاعات سایت" },
@@ -1763,6 +1763,9 @@ window.DOCS_API = {
                   contactInfos: [
                     { type: 1, groupTitle: "Sales Office", title: "Phone", value: "+98 21 …", icon: "bi bi-telephone" },
                     { type: 4, groupTitle: "Head Office", title: "Location", value: "", latitude: 35.715298, longitude: 51.404343, icon: "bi bi-pin-map" },
+                  ],
+                  licenses: [
+                    { link: "https://trustseal.enamad.ir/?id=1&Code=…", image: "https://cdn.example/enamad.png", type: 1, priority: 0 },
                   ],
                 },
               },

@@ -1,0 +1,369 @@
+@page "/website/licenses"
+@using Dotnetable.Application.Licenses
+@attribute [Authorize(Policy = AdminPolicies.WebsiteLicenseAccess)]
+@inject IWebsiteSettingService SettingService
+@inject IWebsiteService WebsiteService
+@inject AuthenticationStateProvider AuthState
+@inject ISnackbar Snackbar
+@inject IPageLocalizer L
+@inject IDialogService DialogService
+
+<DNPageTitle Title=@L["site_licenses", "Site permits"] />
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
+    <MudStack Spacing="0">
+        <MudText Typo="Typo.h5" Class="fw-bold">@L["site_licenses.heading", "Site permits"]</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            @L["site_licenses.subtitle", "eNamad, Samandehi and other badges shown in the public footer. The storefront receives the link, image, type and display priority."]
+        </MudText>
+    </MudStack>
+    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+        @if (_isMaster)
+        {
+            <WebsiteSelector Value="_websiteId" ValueChanged="OnWebsiteChanged" Websites="_websites"
+                             Label="@L["website", "Website"]" Variant="Variant.Outlined"
+                             Dense="true" Style="min-width:180px" />
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="OpenAddDialog">
+            @L["site_licenses.add", "Add permit"]
+        </MudButton>
+    </MudStack>
+</MudStack>
+
+<MudPaper Elevation="0" Class="app-card rounded-lg pa-4">
+    @if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+    }
+    <DNGridView GridHeaderParams="_grid" OnSearchChanged="OnGridChanged">
+        @if (_items.Count == 0)
+        {
+            <tr>
+                <td colspan="7" style="text-align:center; padding:32px;">
+                    <MudText Color="Color.Secondary">@L["site_licenses.empty", "No permits yet."]</MudText>
+                </td>
+            </tr>
+        }
+        else
+        {
+            @foreach (var item in _items)
+            {
+                var expired = item.ExpiresOn is DateOnly end && end < DateOnly.FromDateTime(DateTime.UtcNow);
+                <tr>
+                    <td>
+                        <MudStack Row="true" Spacing="1">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small"
+                                           Color="Color.Primary" OnClick="@(() => OpenEditDialog(item))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small"
+                                           Color="Color.Error" OnClick="@(() => DeleteAsync(item))" />
+                        </MudStack>
+                    </td>
+                    <td>
+                        @if (ImageUrl(item) is string src)
+                        {
+                            <MudImage Src="@src" Alt="@item.Title" Height="40" ObjectFit="ObjectFit.Contain" />
+                        }
+                    </td>
+                    <td>@TypeLabel((SiteLicenseType)item.LicenseType)</td>
+                    <td>@item.Title</td>
+                    <td>@(string.IsNullOrWhiteSpace(item.Code) ? "-" : item.Code)</td>
+                    <td>@item.Priority</td>
+                    <td>
+                        @if (item.ExpiresOn is DateOnly day)
+                        {
+                            <MudText Typo="Typo.body2" Color="@(expired ? Color.Error : Color.Default)">
+                                @day.ToString("yyyy-MM-dd")
+                                @if (expired)
+                                {
+                                    <span> · @L["site_licenses.expired", "Expired"]</span>
+                                }
+                            </MudText>
+                        }
+                        else
+                        {
+                            <span>-</span>
+                        }
+                    </td>
+                </tr>
+            }
+        }
+    </DNGridView>
+</MudPaper>
+
+<MudDialog @bind-Visible="_dialogOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(_edit?.WebsiteLicenseID == 0 ? L["site_licenses.dialog_add", "Add permit"] : L["site_licenses.dialog_edit", "Edit permit"])</MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (_edit is not null)
+        {
+            <MudForm @ref="_form">
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="SiteLicenseType" @bind-Value="_type" Label="@L["site_licenses.type", "Type"]" Variant="Variant.Outlined">
+                            @foreach (var kind in Enum.GetValues<SiteLicenseType>())
+                            {
+                                <MudSelectItem T="SiteLicenseType" Value="@kind">@TypeLabel(kind)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudNumericField @bind-Value="_edit.Priority" Label="@L["site_licenses.priority", "Display priority"]"
+                                         Variant="Variant.Outlined" Min="0"
+                                         HelperText="@L["site_licenses.priority_help", "Lower numbers are shown first."]" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_edit.Title" Label="@L["title", "Title"]" Variant="Variant.Outlined" Required="true"
+                                      RequiredError="@L["required", "This field is required."]" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_edit.Link" Label="@L["site_licenses.link", "Link"]" Variant="Variant.Outlined" Required="true"
+                                      RequiredError="@L["required", "This field is required."]"
+                                      HelperText="@L["site_licenses.link_help", "The address the badge opens."]" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="_edit.Code" Label="@L["site_licenses.code", "Code"]" Variant="Variant.Outlined"
+                                      HelperText="@L["site_licenses.code_help", "Kept in the admin. It is not sent to the storefront."]" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudDatePicker Date="_expires" DateChanged="OnExpiresChanged" Clearable="true"
+                                       Label="@L["site_licenses.expires", "Expires on"]" Variant="Variant.Outlined"
+                                       HelperText="@L["site_licenses.expires_help", "After this date the badge is hidden. Leave empty if it does not expire."]" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="_tag" Label="@L["site_licenses.tag", "Badge tag"]" Variant="Variant.Outlined" Lines="3"
+                                      HelperText="@L["site_licenses.tag_help", "Paste the HTML tag from eNamad or Samandehi to fill the link and the code. The image is uploaded separately."]" />
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="mt-1" OnClick="ApplyTag"
+                                   Disabled="@string.IsNullOrWhiteSpace(_tag)">
+                            @L["site_licenses.read_tag", "Read link and code"]
+                        </MudButton>
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            @if (ImageUrl(_image) is string preview)
+                            {
+                                <MudImage Src="@preview" Alt="" Height="64" ObjectFit="ObjectFit.Contain" />
+                            }
+                            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Image" OnClick="PickImageAsync">
+                                @L["site_licenses.image", "Badge image"]
+                            </MudButton>
+                            @if (_image is null)
+                            {
+                                <MudText Typo="Typo.body2" Color="Color.Secondary">@L["site_licenses.image_required", "Choose an image."]</MudText>
+                            }
+                        </MudStack>
+                    </MudItem>
+                </MudGrid>
+                <DNValidationSummary Errors="_formErrors" />
+            </MudForm>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _dialogOpen = false)" Variant="Variant.Text">@L["cancel", "Cancel"]</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveDialogAsync" Disabled="@_saving">
+            @if (_saving) { <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="me-2" /> }
+            @L["save_short", "Save"]
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private bool _loading = true;
+    private bool _isMaster;
+    private int _websiteId;
+    private List<WebsiteLicense> _items = new();
+    private List<Website> _websites = new();
+    private GridViewHeaderParameters _grid = new();
+
+    private bool _dialogOpen;
+    private bool _saving;
+    private WebsiteLicense? _edit;
+    private SiteLicenseType _type = SiteLicenseType.Enamad;
+    private FileRecord? _image;
+    private DateTime? _expires;
+    private string? _tag;
+    private MudForm _form = null!;
+    private string[]? _formErrors;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await L.EnsureLoadedAsync();
+
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _isMaster = user.HasClaim(AdminClaimTypes.Master, "true");
+        int.TryParse(user.FindFirst(AdminClaimTypes.WebsiteId)?.Value, out _websiteId);
+        if (_isMaster)
+            _websites = (await WebsiteService.GetAllAsync()).ToList();
+
+        _grid = new GridViewHeaderParameters
+        {
+            Pagination = new PaginationModel { PageSize = 25 },
+            HeaderItems = new()
+            {
+                new() { ColumnTitle = "", ColumnName = "" },
+                new() { ColumnTitle = L["site_licenses.image", "Image"], ColumnName = "" },
+                new() { ColumnTitle = L["site_licenses.type", "Type"], ColumnName = "" },
+                new() { ColumnTitle = L["title", "Title"], ColumnName = nameof(WebsiteLicense.Title), HasSearch = true },
+                new() { ColumnTitle = L["site_licenses.code", "Code"], ColumnName = "" },
+                new() { ColumnTitle = L["site_licenses.priority", "Priority"], ColumnName = nameof(WebsiteLicense.Priority) },
+                new() { ColumnTitle = L["site_licenses.expires", "Expires on"], ColumnName = "" },
+            }
+        };
+
+        await LoadAsync();
+    }
+
+    private Task OnGridChanged(GridViewHeaderParameters _) => LoadAsync();
+    private async Task OnWebsiteChanged(int id) { _websiteId = id; await LoadAsync(); }
+
+    private void OpenAddDialog()
+    {
+        _type = SiteLicenseType.Enamad;
+        _image = null;
+        _expires = null;
+        _tag = null;
+        _edit = new WebsiteLicense
+        {
+            WebsiteID = _websiteId,
+            LicenseType = (byte)_type,
+            Title = TypeLabel(_type),
+            Link = string.Empty,
+            Priority = 0,
+        };
+        _dialogOpen = true;
+    }
+
+    private void OpenEditDialog(WebsiteLicense item)
+    {
+        _type = Enum.IsDefined(typeof(SiteLicenseType), item.LicenseType)
+            ? (SiteLicenseType)item.LicenseType
+            : SiteLicenseType.Other;
+        _image = item.ImageFile;
+        _expires = item.ExpiresOn?.ToDateTime(TimeOnly.MinValue);
+        _tag = null;
+        _edit = new WebsiteLicense
+        {
+            WebsiteLicenseID = item.WebsiteLicenseID,
+            WebsiteID = item.WebsiteID,
+            LicenseType = item.LicenseType,
+            Title = item.Title,
+            Link = item.Link,
+            Code = item.Code,
+            ImageFileID = item.ImageFileID,
+            Priority = item.Priority,
+            ExpiresOn = item.ExpiresOn,
+        };
+        _dialogOpen = true;
+    }
+
+    private void OnExpiresChanged(DateTime? value)
+    {
+        _expires = value;
+        if (_edit is null) return;
+        _edit.ExpiresOn = value is DateTime day ? DateOnly.FromDateTime(day) : null;
+    }
+
+    private void ApplyTag()
+    {
+        if (_edit is null) return;
+        var (link, code) = SiteLicenseRules.ReadTag(_tag);
+        if (link is not null) _edit.Link = link;
+        if (code is not null) _edit.Code = code;
+        if (link is null && code is null)
+            Snackbar.Add(L["site_licenses.tag_empty", "No link or code was found in that tag."], Severity.Warning);
+    }
+
+    private async Task PickImageAsync()
+    {
+        var parameters = new DialogParameters
+        {
+            [nameof(FilePickerDialog.WebsiteId)] = _websiteId,
+            [nameof(FilePickerDialog.Category)] = FileCategory.Image,
+        };
+        var dialog = await DialogService.ShowAsync<FilePickerDialog>(L["select_file", "Select a file"], parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false, Data: FileRecord file })
+            _image = file;
+    }
+
+    private async Task SaveDialogAsync()
+    {
+        if (_edit is null) return;
+        await _form.ValidateAsync();
+        _formErrors = _form.Errors;
+        if (!_form.IsValid) return;
+        if (_websiteId <= 0)
+        {
+            Snackbar.Add(L["website_required", "Select a website first."], Severity.Warning);
+            return;
+        }
+        if (_image is null)
+        {
+            Snackbar.Add(L["site_licenses.image_required", "Choose an image."], Severity.Warning);
+            return;
+        }
+
+        _edit.WebsiteID = _edit.WebsiteLicenseID == 0 ? _websiteId : _edit.WebsiteID;
+        _edit.LicenseType = (byte)_type;
+        _edit.ImageFileID = _image.FileRecordID;
+        _edit.ExpiresOn = _expires is DateTime day ? DateOnly.FromDateTime(day) : null;
+
+        _saving = true;
+        try
+        {
+            if (_edit.WebsiteLicenseID == 0)
+            {
+                await SettingService.CreateLicenseAsync(_edit);
+                Snackbar.Add(L["site_licenses.added", "Permit added."], Severity.Success);
+            }
+            else
+            {
+                await SettingService.UpdateLicenseAsync(_edit);
+                Snackbar.Add(L["site_licenses.updated", "Permit updated."], Severity.Success);
+            }
+
+            _dialogOpen = false;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"{L["save_failed", "Save failed"]}: {ex.Message}", Severity.Error);
+        }
+        finally { _saving = false; }
+    }
+
+    private async Task DeleteAsync(WebsiteLicense item)
+    {
+        await SettingService.DeleteLicenseAsync(item.WebsiteLicenseID);
+        Snackbar.Add(L["site_licenses.deleted", "Permit deleted."], Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        var result = await SettingService.GetLicensesPagedAsync(_websiteId, _grid.ToQuery());
+        _items = result.Items.ToList();
+        _grid.Pagination.MaxLength = result.TotalCount;
+        _loading = false;
+    }
+
+    private static string? ImageUrl(WebsiteLicense item) => ImageUrl(item.ImageFile);
+
+    private static string? ImageUrl(FileRecord? file)
+    {
+        if (file is null) return null;
+        if (!string.IsNullOrWhiteSpace(file.ThumbnailCDN)) return file.ThumbnailCDN;
+        return string.IsNullOrWhiteSpace(file.CNDUrl) ? null : file.CNDUrl;
+    }
+
+    private string TypeLabel(SiteLicenseType type) => type switch
+    {
+        SiteLicenseType.Enamad => L["site_licenses.type_enamad", "eNamad"],
+        SiteLicenseType.Samandehi => L["site_licenses.type_samandehi", "Samandehi"],
+        _ => L["site_licenses.type_other", "Other"],
+    };
+}

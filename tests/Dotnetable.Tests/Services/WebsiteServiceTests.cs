@@ -355,6 +355,80 @@ public class WebsiteServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetSiteInfoAsync_PublishesCurrentLicensesByPriority()
+    {
+        var w = NewWebsite("Acme", "acme.com");
+        _context.Websites.Add(w);
+        await _context.SaveChangesAsync();
+
+        var enamad = new FileRecord
+        {
+            WebsiteID = w.WebsiteID,
+            OriginalFileName = "enamad.png",
+            StoredFileName = "enamad.png",
+            MimeType = "image/png",
+            UploadDate = DateTime.UtcNow,
+            CNDUrl = "https://cdn.test/enamad.png",
+        };
+        var old = new FileRecord
+        {
+            WebsiteID = w.WebsiteID,
+            OriginalFileName = "old.png",
+            StoredFileName = "old.png",
+            MimeType = "image/png",
+            UploadDate = DateTime.UtcNow,
+            CNDUrl = "https://cdn.test/old.png",
+        };
+        _context.FileRecords.AddRange(enamad, old);
+        await _context.SaveChangesAsync();
+
+        _context.WebsiteLicenses.AddRange(
+            new WebsiteLicense
+            {
+                WebsiteID = w.WebsiteID,
+                LicenseType = (byte)SiteLicenseType.Samandehi,
+                Title = "ساماندهی",
+                Link = "https://logo.samandehi.ir/Verify.aspx?id=1",
+                Code = "secret-code",
+                ImageFileID = enamad.FileRecordID,
+                Priority = 2,
+            },
+            new WebsiteLicense
+            {
+                WebsiteID = w.WebsiteID,
+                LicenseType = (byte)SiteLicenseType.Enamad,
+                Title = "اینماد",
+                Link = "https://trustseal.enamad.ir/?id=1&Code=abc",
+                Code = "abc",
+                ImageFileID = enamad.FileRecordID,
+                Priority = 0,
+                ExpiresOn = DateOnly.FromDateTime(DateTime.UtcNow),
+            },
+            new WebsiteLicense
+            {
+                WebsiteID = w.WebsiteID,
+                LicenseType = (byte)SiteLicenseType.Other,
+                Title = "منقضی",
+                Link = "https://example.com/old",
+                ImageFileID = old.FileRecordID,
+                Priority = 1,
+                ExpiresOn = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1),
+            });
+        await _context.SaveChangesAsync();
+
+        var info = await _service.GetSiteInfoAsync(w.WebsiteID);
+
+        info!.Licenses.Should().HaveCount(2);
+        info.Licenses[0].Type.Should().Be((byte)SiteLicenseType.Enamad);
+        info.Licenses[0].Link.Should().Be("https://trustseal.enamad.ir/?id=1&Code=abc");
+        info.Licenses[0].Image.Should().Be("https://cdn.test/enamad.png");
+        info.Licenses[0].Priority.Should().Be(0);
+        info.Licenses[1].Type.Should().Be((byte)SiteLicenseType.Samandehi);
+        info.Licenses[1].Priority.Should().Be(2);
+        info.Licenses.Should().OnlyContain(l => l.Link.Length > 0 && l.Image.Length > 0);
+    }
+
+    [Fact]
     public async Task GetSiteInfoAsync_PublishesSellerIdentity()
     {
         var w = NewWebsite("Acme", "acme.com");
