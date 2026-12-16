@@ -375,7 +375,7 @@ public class WebsiteService : IWebsiteService
 
     /// <summary>
     /// Footer badges that are still in date and have a safe link plus a public image.
-    /// Title, issuer code and expiry are not part of this payload.
+    /// Title and expiry stay in the admin. The issuer code is published for the badge image.
     /// </summary>
     private static List<SiteLicenseDto> ProjectLicenses(IEnumerable<WebsiteLicense> licenses)
     {
@@ -396,6 +396,7 @@ public class WebsiteService : IWebsiteService
                     Image = image!.Trim(),
                     Type = l.LicenseType,
                     Priority = l.Priority,
+                    Code = SiteLicenseRules.NormalizeCode(l.Code),
                 };
             })
             .Where(l => l is not null)

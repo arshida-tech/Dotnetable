@@ -2,8 +2,8 @@ namespace Dotnetable.Domain.Entities;
 
 /// <summary>
 /// A site permit shown in the public footer (eNamad, Samandehi, and similar badges).
-/// Title, issuer code and expiry stay in the admin. The public site info sends the
-/// link, image, type and display priority only.
+/// Title and expiry stay in the admin. The public site info sends the
+/// link, image, type, issuer code and display priority.
 /// </summary>
 public partial class WebsiteLicense
 {
@@ -19,7 +19,7 @@ public partial class WebsiteLicense
     /// <summary>Address the badge opens. Absolute http or https.</summary>
     public string Link { get; set; } = null!;
 
-    /// <summary>Issuer code kept for the admin. Not published to the storefront.</summary>
+    /// <summary>Issuer code printed on the public badge image. eNamad reads this attribute.</summary>
     public string? Code { get; set; }
 
     public int ImageFileID { get; set; }

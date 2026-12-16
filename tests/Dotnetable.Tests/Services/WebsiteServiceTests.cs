@@ -422,8 +422,10 @@ public class WebsiteServiceTests : IDisposable
         info.Licenses[0].Type.Should().Be((byte)SiteLicenseType.Enamad);
         info.Licenses[0].Link.Should().Be("https://trustseal.enamad.ir/?id=1&Code=abc");
         info.Licenses[0].Image.Should().Be("https://cdn.test/enamad.png");
+        info.Licenses[0].Code.Should().Be("abc");
         info.Licenses[0].Priority.Should().Be(0);
         info.Licenses[1].Type.Should().Be((byte)SiteLicenseType.Samandehi);
+        info.Licenses[1].Code.Should().Be("secret-code");
         info.Licenses[1].Priority.Should().Be(2);
         info.Licenses.Should().OnlyContain(l => l.Link.Length > 0 && l.Image.Length > 0);
     }

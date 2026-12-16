@@ -6,7 +6,7 @@ namespace Dotnetable.Application.Licenses;
 
 /// <summary>
 /// Normalises a site permit before it is stored, and reads a pasted eNamad or Samandehi tag
-/// down to a link and an issuer code. The public footer never receives the raw tag.
+/// down to a link and an issuer code. The public footer receives those fields, not the raw tag.
 /// </summary>
 public static partial class SiteLicenseRules
 {

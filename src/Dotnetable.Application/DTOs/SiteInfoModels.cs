@@ -46,13 +46,14 @@ public sealed class SiteInfoDto
     public List<SocialLinkDto> SocialLinks { get; init; } = new();
     public List<ContactInfoDto> ContactInfos { get; init; } = new();
 
-    /// <summary>Footer trust badges. Each item is a link, an image, a type and a display priority.</summary>
+    /// <summary>Footer trust badges. Each item is a link, an image, a type, an issuer code and a display priority.</summary>
     public List<SiteLicenseDto> Licenses { get; init; } = new();
 }
 
 /// <summary>
-/// A published permit badge. Title, issuer code and expiry stay in the admin.
+/// A published permit badge. Title and expiry stay in the admin.
 /// <see cref="Type"/> is <see cref="Domain.Enums.SiteLicenseType"/>.
+/// <see cref="Code"/> is the issuer code printed on the badge image (eNamad expects it).
 /// </summary>
 public sealed class SiteLicenseDto
 {
@@ -60,6 +61,9 @@ public sealed class SiteLicenseDto
     public string Image { get; init; } = string.Empty;
     public byte Type { get; init; }
     public int Priority { get; init; }
+
+    /// <summary>Issuer code for the badge image. Null when the permit has none.</summary>
+    public string? Code { get; init; }
 }
 
 public sealed class SocialLinkDto
