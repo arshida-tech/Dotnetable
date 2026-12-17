@@ -56,7 +56,7 @@ public sealed class SmsSender : ISmsSender
     }
 
     public async Task<bool> IsConfiguredAsync(int websiteId, CancellationToken ct = default) =>
-        await ResolveAsync(websiteId, ct) is not null;
+        await ResolveAsync(websiteId, SmsRoute.Any, ct) is not null;
 
     public async Task<bool> SendAsync(int websiteId, string countryCode, string cellphone, string message,
         CancellationToken ct = default)
@@ -65,7 +65,7 @@ public sealed class SmsSender : ISmsSender
             return false;
 
         var recipient = FormatNumber(countryCode, cellphone);
-        var resolved = await ResolveAsync(websiteId, ct);
+        var resolved = await ResolveAsync(websiteId, SmsRoute.Plain, ct);
         if (resolved is null)
         {
             _logger.LogWarning("No SMS gateway is configured for website {WebsiteId}; message not sent.", websiteId);
@@ -103,7 +103,7 @@ public sealed class SmsSender : ISmsSender
         if (string.IsNullOrWhiteSpace(cellphone) || string.IsNullOrWhiteSpace(code))
             return false;
 
-        var resolved = await ResolveAsync(websiteId, ct);
+        var resolved = await ResolveAsync(websiteId, SmsRoute.Otp, ct);
         if (resolved is null)
         {
             _logger.LogWarning("No SMS gateway is configured for website {WebsiteId}; OTP not sent.", websiteId);
@@ -166,8 +166,28 @@ public sealed class SmsSender : ISmsSender
         }
     }
 
-    /// <summary>The first active, registered and fully-configured gateway for the website.</summary>
-    private async Task<(ISmsProvider Provider, SmsSettingContext Context)?> ResolveAsync(int websiteId, CancellationToken ct)
+    /// <summary>
+    /// Which gateway a send is allowed to use. A row whose OTP mode is <c>pattern</c> is the OTP
+    /// line. Notifications and other plain texts use a row that is not a pattern.
+    /// </summary>
+    private enum SmsRoute
+    {
+        /// <summary>The first active, configured gateway. Used only to answer "is anything set up?".</summary>
+        Any,
+
+        /// <summary>A gateway that is not set to pattern. Falls back to a pattern line only when the site has no other.</summary>
+        Plain,
+
+        /// <summary>A gateway set to pattern that can send a template. Falls back to a plain line for simple OTP text.</summary>
+        Otp,
+    }
+
+    /// <summary>
+    /// Picks one active, registered and fully-configured gateway. Pattern rows are reserved for
+    /// one-time codes; plain sends skip them when another line exists.
+    /// </summary>
+    private async Task<(ISmsProvider Provider, SmsSettingContext Context)?> ResolveAsync(
+        int websiteId, SmsRoute route, CancellationToken ct)
     {
         await using var context = await _contextFactory.CreateDbContextAsync(ct);
 
@@ -176,16 +196,51 @@ public sealed class SmsSender : ISmsSender
             .OrderBy(s => s.SortOrder).ThenBy(s => s.WebsiteSmsSettingID)
             .ToListAsync(ct);
 
+        var configured = new List<(ISmsProvider Provider, SmsSettingContext Context)>();
         foreach (var row in rows)
         {
             var provider = _registry.Find(row.Provider);
             if (provider is null) continue;
 
             var ctx = ToContext(row);
-            if (provider.IsConfigured(ctx)) return (provider, ctx);
+            if (provider.IsConfigured(ctx))
+                configured.Add((provider, ctx));
         }
 
-        return null;
+        if (configured.Count == 0)
+            return null;
+
+        if (route == SmsRoute.Any)
+            return configured[0];
+
+        if (route == SmsRoute.Plain)
+        {
+            foreach (var row in configured)
+            {
+                if (!ReadOtp(row.Context).UsePattern)
+                    return row;
+            }
+
+            _logger.LogWarning(
+                "Website {WebsiteId} has no simple SMS gateway; the notification uses the pattern line.",
+                websiteId);
+            return configured[0];
+        }
+
+        foreach (var row in configured)
+        {
+            var otp = ReadOtp(row.Context);
+            if (otp.UsePattern && !string.IsNullOrWhiteSpace(otp.PatternCode) && row.Provider is ISmsPatternSender)
+                return row;
+        }
+
+        foreach (var row in configured)
+        {
+            if (!ReadOtp(row.Context).UsePattern)
+                return row;
+        }
+
+        return configured[0];
     }
 
     internal static string FormatNumber(string? countryCode, string cellphone)

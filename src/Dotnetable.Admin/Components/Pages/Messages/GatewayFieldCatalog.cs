@@ -47,7 +47,7 @@ public static class GatewayFieldCatalog
         new("OtpMode", "gateway.f.otp_mode", "OTP delivery", GatewayFieldKind.Choice, DefaultValue: "simple",
             Choices: ["simple", "pattern"],
             HintKey: "gateway.f.otp_mode_hint",
-            HintDefault: "Pattern sends the code as template variables otp and code. Simple sends the text below. IPPanel and IranPayamak support pattern; other gateways only send the simple text."),
+            HintDefault: "Set one gateway to pattern for one-time codes (variables otp and code). Leave the gateway used for notifications and other texts on simple. IPPanel and IranPayamak can send a pattern; other gateways only send the simple text."),
         new("PatternCode", "gateway.f.pattern_code", "OTP pattern code",
             HintKey: "gateway.f.pattern_code_hint", HintDefault: "Required when OTP delivery is pattern."),
         new("OtpText", "gateway.f.otp_text", "Simple OTP text", GatewayFieldKind.Multiline,

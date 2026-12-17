@@ -419,6 +419,7 @@ public class AuthController : BaseController
 
     [HttpGet("profile")]
     [Authorize(Policy = RoleKeys.ClientProfile)]
+    [DisableRateLimiting]
     public async Task<IActionResult> Profile(CancellationToken ct = default)
     {
         if (await ResolveWebsiteAsync(ct) is not { } website)
@@ -432,6 +433,7 @@ public class AuthController : BaseController
 
     [HttpPut("profile")]
     [Authorize(Policy = RoleKeys.ClientProfile)]
+    [DisableRateLimiting]
     public async Task<IActionResult> UpdateProfile([FromBody] ClientProfile request, CancellationToken ct = default)
     {
         if (await ResolveWebsiteAsync(ct) is not { } website)

@@ -362,7 +362,7 @@ public class WebsiteClientAuthService : IWebsiteClientAuthService
             return ClientProfileStatus.NotFound;
 
         var email = Normalize(profile.Email)?.ToLowerInvariant();
-        if (email is not null && !LooksLikeEmail(email))
+        if (email is { Length: > 60 } || (email is not null && !LooksLikeEmail(email)))
             return ClientProfileStatus.InvalidEmail;
         if (email is not null)
         {
@@ -377,8 +377,8 @@ public class WebsiteClientAuthService : IWebsiteClientAuthService
         if (!string.IsNullOrWhiteSpace(profile.NationalId) && nationalId is null)
             return ClientProfileStatus.InvalidNationalId;
 
-        client.Givenname = Clip(profile.GivenName, 80);
-        client.Surname = Clip(profile.Surname, 80);
+        client.Givenname = Clip(profile.GivenName, 42);
+        client.Surname = Clip(profile.Surname, 42);
         client.Email = email;
         client.NationalId = nationalId;
         client.Gender = profile.Gender switch

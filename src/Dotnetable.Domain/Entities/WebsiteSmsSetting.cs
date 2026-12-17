@@ -5,7 +5,9 @@ namespace Dotnetable.Domain.Entities;
 /// <summary>
 /// A per-website SMS gateway registration, mirroring <see cref="WebsiteStorageSetting"/>: the provider
 /// key selects an <c>ISmsProvider</c> implementation and <see cref="SettingsJSON"/> carries that
-/// provider's own credentials. The active row with the lowest <see cref="SortOrder"/> sends.
+/// provider's own credentials. A row whose OTP mode is <c>pattern</c> sends one-time codes.
+/// Notifications and other plain texts use an active row that is not a pattern, lowest
+/// <see cref="SortOrder"/> first. When the site has only one kind, that row sends both.
 /// </summary>
 public partial class WebsiteSmsSetting
 {

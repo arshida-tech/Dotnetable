@@ -17,15 +17,17 @@ public interface ISmsSender
     Task<bool> IsConfiguredAsync(int websiteId, CancellationToken ct = default);
 
     /// <summary>
-    /// Sends <paramref name="message"/> to a phone number (country code + national number) through
-    /// the website's active gateway. Returns false when nothing was sent.
+    /// Sends <paramref name="message"/> through a gateway that is not set to pattern (notifications
+    /// and other plain texts). When every active gateway is a pattern line, the first one is used.
+    /// Returns false when nothing was sent.
     /// </summary>
     Task<bool> SendAsync(int websiteId, string countryCode, string cellphone, string message,
         CancellationToken ct = default);
 
     /// <summary>
-    /// Sends a one-time code. Pattern mode uses the gateway's pattern code and the variables
-    /// <c>otp</c> and <c>code</c>. Simple mode sends the configured text with <c>{code}</c> replaced.
+    /// Sends a one-time code through the gateway whose OTP mode is <c>pattern</c>, using that
+    /// pattern code and the variables <c>otp</c> and <c>code</c>. When no pattern line is configured,
+    /// a plain gateway sends the configured text with <c>{code}</c> replaced.
     /// </summary>
     Task<bool> SendOtpAsync(int websiteId, string countryCode, string cellphone, string code,
         CancellationToken ct = default);
