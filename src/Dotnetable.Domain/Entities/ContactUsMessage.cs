@@ -23,6 +23,9 @@ public partial class ContactUsMessage
 
     public string SenderIPAddress { get; set; } = null!;
 
+    /// <summary>True when the visitor proved <see cref="CellphoneNumber"/> with an SMS code before the row was stored.</summary>
+    public bool MobileVerified { get; set; }
+
     public int WebsiteID { get; set; }
 
     public virtual Website Website { get; set; } = null!;

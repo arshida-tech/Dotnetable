@@ -295,6 +295,11 @@ public class ApiClient
     public Task<AuthApiResult> SubmitContactMessageAsync(ContactMessageRequest request, CancellationToken ct = default) =>
         PostAsync("api/contact", request, ct);
 
+    /// <summary>Asks the API to text a contact-form code to a mobile. The site then submits the
+    /// form with <c>RequireMobileVerification</c>, the challenge id and the code.</summary>
+    public Task<AuthApiResult> SendContactOtpAsync(ContactOtpRequest request, CancellationToken ct = default) =>
+        PostAsync("api/contact/otp", request, ct);
+
     /// <summary>Fetches a fresh captcha challenge (Turnstile site key or a math-captcha SVG) for
     /// this website's public forms, or null when the API is unreachable.</summary>
     public Task<CaptchaChallengeDto?> GetCaptchaChallengeAsync(CancellationToken ct = default) =>
@@ -1205,6 +1210,8 @@ public class ApiClient
                 {
                     if (prop.Value.ValueKind == JsonValueKind.String)
                         fields[prop.Name] = prop.Value.GetString()!;
+                    else if (prop.Value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
+                        fields[prop.Name] = prop.Value.ToString();
                 }
 
                 fields.TryGetValue("message", out message);

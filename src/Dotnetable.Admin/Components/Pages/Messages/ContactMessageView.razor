@@ -50,7 +50,15 @@ else if (_item is not null)
                     </div>
                     <div>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">@L["phone", "Phone"]</MudText>
-                        <MudText>@(string.IsNullOrWhiteSpace(_item.CellphoneNumber) ? "—" : _item.CellphoneNumber)</MudText>
+                        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                            <MudText>@(string.IsNullOrWhiteSpace(_item.CellphoneNumber) ? "—" : _item.CellphoneNumber)</MudText>
+                            @if (_item.MobileVerified)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">
+                                    @L["contact.mobile_verified", "Mobile verified"]
+                                </MudChip>
+                            }
+                        </MudStack>
                     </div>
                     <div>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">@L["ip_address", "IP Address"]</MudText>

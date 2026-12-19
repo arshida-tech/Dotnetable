@@ -54,5 +54,6 @@ export const api = {
 
   // ── Contact ───────────────────────────────────────────────────
   contact: (message) => request('api/contact', { method: 'POST', body: JSON.stringify(message) }),
+  contactOtp: (body) => request('api/contact/otp', { method: 'POST', body: JSON.stringify(body) }),
   captchaChallenge: () => request('api/captcha/challenge'),
 };

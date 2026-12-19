@@ -2246,21 +2246,94 @@ window.DOCS_API = {
           id: "contact",
           title: { en: "Contact messages", fa: "پیام تماس" },
           summary: {
-            en: "Simple contact form post → Admin Contact Messages.",
-            fa: "ارسال فرم تماس ساده → پیام‌های تماس ادمین.",
+            en: "Contact form post → Admin Contact Messages. Default mode is captcha only. Verified mode requires an SMS code for the same mobile before the row is stored.",
+            fa: "ارسال فرم تماس → پیام‌های تماس ادمین. حالت پیش‌فرض فقط کپچا است. حالت تأییدشده تا وقتی کد پیامک همان موبایل درست نباشد ردیفی ذخیره نمی‌کند.",
           },
           relatedAdmin: ["contact-messages"],
           related: ["site-reports"],
           endpoints: [
             {
-              title: { en: "Submit contact", fa: "ارسال تماس" },
+              title: { en: "Submit contact (default)", fa: "ارسال تماس (پیش‌فرض)" },
               method: "POST",
               path: "/api/Contact",
               auth: "website",
               request: {
-                body: { name: "Ali", email: "a@b.com", subject: "Hi", body: "…" },
+                body: {
+                  senderName: "Ali",
+                  emailAddress: "a@b.com",
+                  cellphoneNumber: "",
+                  messageSubject: "Hi",
+                  messageBody: "…",
+                  captchaToken: "…",
+                  captchaAnswer: "7",
+                  website: "",
+                },
               },
               response: { status: 200, body: { message: "Your message has been sent." } },
+              notes: [
+                {
+                  en: "Leave `requireMobileVerification` unset or false. Name, email and message are required. Mobile is optional and is not checked. Captcha is the math challenge from `GET /api/captcha/challenge` or the Turnstile token. Honeypot field `website` must stay empty.",
+                  fa: "`requireMobileVerification` را نفرستید یا false بگذارید. نام، ایمیل و متن لازم است. موبایل اختیاری است و بررسی نمی‌شود. کپچا همان چالش ریاضی `GET /api/captcha/challenge` یا توکن Turnstile است. فیلد honeypot با نام `website` باید خالی بماند.",
+                },
+              ],
+            },
+            {
+              title: { en: "Send mobile code", fa: "ارسال کد موبایل" },
+              method: "POST",
+              path: "/api/Contact/otp",
+              auth: "website",
+              request: {
+                body: {
+                  cellphoneNumber: "09120000000",
+                  countryCode: "98",
+                  captchaToken: "…",
+                  captchaAnswer: "7",
+                  website: "",
+                },
+              },
+              response: {
+                status: 200,
+                body: {
+                  code: "sent",
+                  challengeId: "…",
+                  cellphoneNumber: "09120000000",
+                  expiresInSeconds: 600,
+                  retryAfterSeconds: 60,
+                  message: "We sent a verification code to your mobile.",
+                },
+              },
+              notes: [
+                {
+                  en: "Call this before a verified submit. The mobile must be an Iranian number (`09xxxxxxxxx`, `9xxxxxxxxx`, or `+98…`). Captcha is required on this call. `429` with `code: otp_too_soon` means a code is already live; keep the returned `challengeId`. `503` with `sms_unavailable` means the website SMS gateway has no OTP pattern or plain OTP text. The code expires in 10 minutes. Five wrong tries burn it.",
+                  fa: "قبل از ارسال تأییدشده این را صدا بزنید. شماره باید موبایل ایران باشد (`09xxxxxxxxx` یا `9xxxxxxxxx` یا `+98…`). کپچا روی همین درخواست لازم است. `429` با `code: otp_too_soon` یعنی کد هنوز زنده است؛ همان `challengeId` را نگه دارید. `503` با `sms_unavailable` یعنی درگاه پیامک سایت الگوی OTP یا متن ساده OTP ندارد. کد ۱۰ دقیقه اعتبار دارد. پنج حدس غلط آن را می‌سوزاند.",
+                },
+              ],
+            },
+            {
+              title: { en: "Submit contact (mobile must be verified)", fa: "ارسال تماس (موبایل باید تأیید شود)" },
+              method: "POST",
+              path: "/api/Contact",
+              auth: "website",
+              request: {
+                body: {
+                  senderName: "Ali",
+                  emailAddress: "",
+                  cellphoneNumber: "09120000000",
+                  messageSubject: "Order",
+                  messageBody: "Please call me about this order.",
+                  requireMobileVerification: true,
+                  otpChallengeId: "…",
+                  otpCode: "123456",
+                  website: "",
+                },
+              },
+              response: { status: 200, body: { message: "Your message has been sent.", mobileVerified: true } },
+              notes: [
+                {
+                  en: "Use this for an order or any request the site must call back. The row is stored only when `otpCode` matches the challenge for this exact mobile. No row is written on `otp_required`, `otp_invalid`, `otp_expired`, `otp_locked` or `mobile_mismatch`. Email is optional in this mode. Do not send the captcha again; it was used when the code was sent. Admin Contact Messages shows a verified mark on the saved row. The built-in site proxies these calls at `POST /Home/ContactSubmit` and `POST /Home/ContactOtp`.",
+                  fa: "برای سفارش یا هر درخواستی که باید با خود کاربر تماس گرفته شود از این حالت استفاده کنید. ردیف فقط وقتی ذخیره می‌شود که `otpCode` با چالش همان شماره یکی باشد. با `otp_required`، `otp_invalid`، `otp_expired`، `otp_locked` یا `mobile_mismatch` هیچ ردیفی نوشته نمی‌شود. ایمیل در این حالت اختیاری است. کپچا را دوباره نفرستید؛ هنگام ارسال کد مصرف شده است. در پیام‌های تماس ادمین روی ردیف ذخیره‌شده علامت تأیید موبایل دیده می‌شود. سایت داخلی این درخواست‌ها را از `POST /Home/ContactSubmit` و `POST /Home/ContactOtp` عبور می‌دهد.",
+                },
+              ],
             },
           ],
         },

@@ -73,8 +73,43 @@ public class HomeController : Controller
     public async Task<IActionResult> ContactSubmit([FromBody] ContactMessageRequest request, CancellationToken ct = default)
     {
         var result = await _api.SubmitContactMessageAsync(request, ct);
+        // Sites already live keep the old { message } body. The extra fields exist only for an
+        // explicit OTP submit.
+        if (request.RequireMobileVerification)
+            return StatusCode((int)result.Status, ContactBody(result));
         return StatusCode((int)result.Status, new { message = result.Message });
     }
+
+    /// <summary>Same-origin proxy for <c>POST /api/Contact/otp</c>. The page sends the captcha here,
+    /// then posts the form to <see cref="ContactSubmit"/> with the challenge id and the SMS code.</summary>
+    [HttpPost]
+    public async Task<IActionResult> ContactOtp([FromBody] ContactOtpRequest request, CancellationToken ct = default)
+    {
+        var result = await _api.SendContactOtpAsync(request, ct);
+        return StatusCode((int)result.Status, ContactBody(result));
+    }
+
+    private static object ContactBody(AuthApiResult result)
+    {
+        int? expires = IntOrNull(result, "expiresInSeconds");
+        int? retry = IntOrNull(result, "retryAfterSeconds");
+        bool? verified = result.Fields.TryGetValue("mobileVerified", out var flag) && bool.TryParse(flag, out var parsed)
+            ? parsed
+            : null;
+        return new
+        {
+            message = result.Message,
+            code = result.Fields.TryGetValue("code", out var code) ? code : null,
+            challengeId = result.Fields.TryGetValue("challengeId", out var challengeId) ? challengeId : null,
+            cellphoneNumber = result.Fields.TryGetValue("cellphoneNumber", out var cellphone) ? cellphone : null,
+            expiresInSeconds = expires,
+            retryAfterSeconds = retry,
+            mobileVerified = verified,
+        };
+    }
+
+    private static int? IntOrNull(AuthApiResult result, string name) =>
+        result.Fields.TryGetValue(name, out var text) && int.TryParse(text, out var value) ? value : null;
 
     /// <summary>Visitor report of a bug or a content problem. The form posts to <see cref="ReportSubmit"/>.</summary>
     [HttpGet]

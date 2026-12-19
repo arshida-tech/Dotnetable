@@ -49,7 +49,15 @@
                             <MudIcon Icon="@Icons.Material.Filled.MarkEmailUnread" Color="Color.Primary" Size="Size.Small" />
                         }
                     </td>
-                    <td>@m.SenderName</td>
+                    <td>
+                        @m.SenderName
+                        @if (m.MobileVerified)
+                        {
+                            <MudTooltip Text="@L["contact.mobile_verified", "Mobile verified"]">
+                                <MudIcon Icon="@Icons.Material.Filled.Verified" Color="Color.Success" Size="Size.Small" />
+                            </MudTooltip>
+                        }
+                    </td>
                     <td>@m.EmailAddress</td>
                     <td>@m.MessageSubject</td>
                     <td>@m.LogTime.ToString("yyyy-MM-dd HH:mm")</td>

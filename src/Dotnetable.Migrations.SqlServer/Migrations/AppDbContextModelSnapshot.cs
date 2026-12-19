@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216180014_AddSiteCredit";
+    public override string LastMigrationId => "20261219075029_AddContactMobileVerified";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2299,6 +2299,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(512)
                     .HasColumnType("nvarchar(512)");
+
+                b.Property<bool>("MobileVerified")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(false);
 
                 b.Property<string>("SenderIPAddress")
                     .IsRequired()

@@ -62,11 +62,14 @@ public class ContactMessageService : IContactMessageService
         await _context.SaveChangesAsync(ct);
 
         var subject = string.IsNullOrWhiteSpace(message.MessageSubject) ? "Contact message" : message.MessageSubject;
+        var who = message.MobileVerified && !string.IsNullOrWhiteSpace(message.CellphoneNumber)
+            ? message.CellphoneNumber
+            : message.EmailAddress;
         await _notifications.NotifySiteAdminsAsync(
             message.WebsiteID,
             AdminNotificationType.ContactMessage,
-            "New contact message",
-            $"{message.SenderName} ({message.EmailAddress}): {subject}",
+            message.MobileVerified ? "New verified contact message" : "New contact message",
+            $"{message.SenderName} ({who}): {subject}",
             $"/messages/contacts/{message.ContactUsMessagesID}",
             message.ContactUsMessagesID,
             ct);

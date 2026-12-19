@@ -3624,8 +3624,8 @@ window.DOCS_ADMIN = {
           title: { en: "Contact messages", fa: "پیام‌های تماس" },
           adminPath: "/messages/contacts",
           summary: {
-            en: "Messages submitted via contact forms on the public site.",
-            fa: "پیام‌های ارسال‌شده از فرم تماس سایت عمومی.",
+            en: "Messages submitted via contact forms on the public site. A verified mark means the visitor entered the SMS code for that mobile before the message was saved.",
+            fa: "پیام‌های ارسال‌شده از فرم تماس سایت عمومی. علامت تأیید یعنی بازدیدکننده قبل از ذخیره، کد پیامک همان موبایل را وارد کرده است.",
           },
           purpose: {
             en: "Respond to inbound leads/support requests that are not full support tickets.",
