@@ -124,7 +124,7 @@
     [Parameter] public string Title { get; set; } = "";
     [Parameter] public string Subtitle { get; set; } = "";
 
-    private sealed record Row(int Id, string Title, string ProviderDisplayName, string? SenderNumber, int SortOrder,
+    private sealed record Row(int Id, string Title, string Provider, string ProviderDisplayName, string? SenderNumber, int SortOrder,
         bool IsActive, bool IsConfigured);
 
     private bool IsSms => Channel == MessageChannel.Sms;
@@ -157,10 +157,10 @@
         _loading = true;
         _rows = IsSms
             ? (await SmsSettings.GetForWebsiteAsync(_websiteId))
-                .Select(s => new Row(s.WebsiteSmsSettingID, s.Title, s.ProviderDisplayName, s.SenderNumber, s.SortOrder, s.IsActive, s.IsConfigured))
+                .Select(s => new Row(s.WebsiteSmsSettingID, s.Title, s.Provider, s.ProviderDisplayName, s.SenderNumber, s.SortOrder, s.IsActive, s.IsConfigured))
                 .ToList()
             : (await WhatsAppSettings.GetForWebsiteAsync(_websiteId))
-                .Select(s => new Row(s.WebsiteWhatsAppSettingID, s.Title, s.ProviderDisplayName, s.SenderNumber, s.SortOrder, s.IsActive, s.IsConfigured))
+                .Select(s => new Row(s.WebsiteWhatsAppSettingID, s.Title, s.Provider, s.ProviderDisplayName, s.SenderNumber, s.SortOrder, s.IsActive, s.IsConfigured))
                 .ToList();
         _loading = false;
     }
@@ -248,8 +248,10 @@
 
     private async Task TestAsync(Row row)
     {
-        var dialog = await DialogService.ShowAsync<GatewayTestDialog>(L["gateway.send_test", "Send test"],
-            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        var iranianSms = IsSms && (SmsProviders.Find(row.Provider)?.IsIranian ?? true);
+        var parameters = new DialogParameters<GatewayTestDialog> { { x => x.CountryCodeOptional, iranianSms } };
+        var dialog = await DialogService.ShowAsync<GatewayTestDialog>(L["gateway.send_test", "Send test"], parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         var result = await dialog.Result;
         if (result is not { Canceled: false, Data: ValueTuple<string, string> target }) return;
 

@@ -3557,8 +3557,8 @@ window.DOCS_ADMIN = {
               fa: "کانال را انتخاب کنید. کانالی که حساب/درگاه فعال ندارد مشخص می‌شود و به صفحه تنظیم آن لینک می‌دهد.",
             },
             {
-              en: "Add recipients: search staff and customers by name, email or mobile; type other addresses one per line (numbers starting with + keep their own country code); or tick **All active staff members** / **All active customers**.",
-              fa: "گیرندگان را اضافه کنید: کارکنان و مشتریان را با نام، ایمیل یا موبایل جستجو کنید؛ نشانی‌های دیگر را هر کدام در یک خط بنویسید (شماره‌هایی که با + شروع می‌شوند کد کشور خودشان را نگه می‌دارند)؛ یا **همه کارکنان فعال** / **همه مشتریان فعال** را انتخاب کنید.",
+              en: "Add recipients: search staff and customers by name, email or mobile; type other addresses one per line; or tick **All active staff members** / **All active customers**. For SMS, a local number such as 0912… does not need a country code (same as the site OTP form). Start the number with + , or fill the code, only for another country.",
+              fa: "گیرندگان را اضافه کنید: کارکنان و مشتریان را با نام، ایمیل یا موبایل جستجو کنید؛ نشانی‌های دیگر را هر کدام در یک خط بنویسید؛ یا **همه کارکنان فعال** / **همه مشتریان فعال** را انتخاب کنید. برای پیامک، شماره محلی مثل ۰۹۱۲ به کد کشور نیاز ندارد (مثل فرم کد ورود سایت). فقط برای کشور دیگر شماره را با + شروع کنید یا کد را پر کنید.",
             },
             {
               en: "Write the text. `{name}` is replaced with each recipient's name. On email, **Text is HTML** switches the box to the rich editor and sends HTML. SMS, WhatsApp and in-app stay plain text. For SMS the counter shows how many parts the message will cost.",

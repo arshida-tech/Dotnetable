@@ -256,9 +256,15 @@ public sealed class GhasedakSmsProvider : HttpSmsProviderBase
     }
 }
 
-/// <summary>IPPanel / FarazSMS — Iranian. Plain text uses the webservice; OTP can use a pattern.</summary>
+/// <summary>
+/// IPPanel / FarazSMS — Iranian. OTP patterns and plain text both use the Edge API
+/// (<c>edge.ippanel.com</c>). The older <c>api2.ippanel.com</c> webservice rejects a current
+/// access key with 401 "Authorization Header malformed or not provided".
+/// </summary>
 public sealed class IpPanelSmsProvider : HttpSmsProviderBase, ISmsPatternSender
 {
+    private const string SendUrl = "https://edge.ippanel.com/v1/api/send";
+
     public IpPanelSmsProvider(IHttpClientFactory f) : base(f) { }
 
     public override string Key => "IpPanel";
@@ -275,21 +281,25 @@ public sealed class IpPanelSmsProvider : HttpSmsProviderBase, ISmsPatternSender
         string countryCode, string cellphone, string message, CancellationToken ct)
     {
         var s = Parse<IpPanelSmsSettings>(ctx);
-        var from = !string.IsNullOrWhiteSpace(s.From) ? s.From : ctx.SenderNumber!;
+        var from = (!string.IsNullOrWhiteSpace(s.From) ? s.From : ctx.SenderNumber!).Trim();
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api2.ippanel.com/api/v1/sms/send/webservice/single")
+        using var request = new HttpRequestMessage(HttpMethod.Post, SendUrl)
         {
             Content = JsonContent.Create(new
             {
-                recipient = new[] { LocalNumber(countryCode, cellphone) },
-                sender = from,
+                sending_type = "webservice",
+                from_number = from,
                 message,
+                @params = new
+                {
+                    recipients = new[] { EdgeRecipient(countryCode, cellphone) },
+                },
             }),
         };
-        request.Headers.TryAddWithoutValidation("Authorization", s.ApiKey);
+        request.Headers.TryAddWithoutValidation("Authorization", s.ApiKey.Trim());
 
         using var response = await client.SendAsync(request, ct);
-        return await ReadResultAsync(response, DisplayName, null, ct);
+        return await ReadEdgeAsync(response, ct);
     }
 
     public Task<SmsSendResult> SendPatternAsync(SmsSettingContext ctx, string countryCode, string cellphone,
@@ -297,8 +307,8 @@ public sealed class IpPanelSmsProvider : HttpSmsProviderBase, ISmsPatternSender
         ExecuteAsync(async client =>
         {
             var s = Parse<IpPanelSmsSettings>(ctx);
-            var from = !string.IsNullOrWhiteSpace(s.From) ? s.From : ctx.SenderNumber ?? "";
-            using var request = new HttpRequestMessage(HttpMethod.Post, "https://edge.ippanel.com/v1/api/send")
+            var from = (!string.IsNullOrWhiteSpace(s.From) ? s.From : ctx.SenderNumber ?? "").Trim();
+            using var request = new HttpRequestMessage(HttpMethod.Post, SendUrl)
             {
                 Content = JsonContent.Create(new
                 {
@@ -309,10 +319,67 @@ public sealed class IpPanelSmsProvider : HttpSmsProviderBase, ISmsPatternSender
                     @params = new Dictionary<string, string> { ["otp"] = code, ["code"] = code },
                 }),
             };
-            request.Headers.TryAddWithoutValidation("Authorization", s.ApiKey);
+            request.Headers.TryAddWithoutValidation("Authorization", s.ApiKey.Trim());
             using var response = await client.SendAsync(request, ct);
-            return await ReadResultAsync(response, DisplayName, null, ct);
+            return await ReadEdgeAsync(response, ct);
         }, ct);
+
+    /// <summary>
+    /// Edge wants E.164 (<c>+98912…</c>). A local <c>09…</c> number with no country code is Iran,
+    /// matching the site OTP form, which does not ask for a code.
+    /// </summary>
+    private static string EdgeRecipient(string? countryCode, string cellphone)
+    {
+        var raw = (cellphone ?? "").Trim();
+        var digits = new string(raw.Where(char.IsDigit).ToArray());
+        var international = raw.StartsWith('+') || raw.StartsWith("00", StringComparison.Ordinal);
+        if (digits.StartsWith("00", StringComparison.Ordinal))
+            digits = digits[2..];
+
+        if (international)
+            return "+" + digits.TrimStart('0');
+
+        var cc = new string((countryCode ?? "").Where(char.IsDigit).ToArray());
+        if (cc.Length == 0 && digits.Length <= 11)
+            cc = "98";
+
+        var national = digits.TrimStart('0');
+        if (cc.Length == 0 || (national.StartsWith(cc, StringComparison.Ordinal) && national.Length > cc.Length + 6))
+            return "+" + national;
+        return "+" + cc + national;
+    }
+
+    private async Task<SmsSendResult> ReadEdgeAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        var body = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+            return SmsSendResult.Fail($"{DisplayName} returned {(int)response.StatusCode}: {Trim(body)}");
+
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.TryGetProperty("meta", out var meta) &&
+                meta.TryGetProperty("status", out var status) &&
+                status.ValueKind == JsonValueKind.False)
+            {
+                var message = meta.TryGetProperty("message", out var text) ? text.GetString() : null;
+                return SmsSendResult.Fail($"{DisplayName} rejected the message: {message ?? Trim(body)}");
+            }
+
+            string? id = null;
+            if (document.RootElement.TryGetProperty("data", out var data) &&
+                data.ValueKind == JsonValueKind.Object &&
+                data.TryGetProperty("message_outbox_ids", out var ids) &&
+                ids.ValueKind == JsonValueKind.Array &&
+                ids.GetArrayLength() > 0)
+                id = ids[0].ToString();
+            return SmsSendResult.Ok(id);
+        }
+        catch (JsonException)
+        {
+            return SmsSendResult.Ok();
+        }
+    }
 }
 
 /// <summary>

@@ -199,8 +199,11 @@
                 @if (_channel != MessageChannel.Email)
                 {
                     <MudTextField @bind-Value="_defaultCountryCode" Label="@L["messages.default_country_code", "Country code for numbers without +"]"
-                                  Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" Style="max-width:260px"
-                                  Adornment="Adornment.Start" AdornmentText="+" Disabled="_sending" />
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" Style="max-width:320px"
+                                  Adornment="Adornment.Start" AdornmentText="+" Disabled="_sending"
+                                  HelperText="@(_channel == MessageChannel.Sms
+                                      ? L["messages.sms_country_optional", "Optional. A number that starts with 0, such as 0912…, does not need a code — the same as the site OTP form. Enter a code, or start the number with +, only for another country."]
+                                      : L["messages.wa_country_hint", "Required unless the number already starts with +."])" />
                 }
                 <MudDivider Class="my-3" />
             }

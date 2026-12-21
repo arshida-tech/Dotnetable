@@ -8,11 +8,13 @@
         <MudGrid Spacing="2">
             <MudItem xs="4">
                 <MudTextField @bind-Value="_countryCode" Label="@L["country_code", "Country code"]" Variant="Variant.Outlined"
-                              Adornment="Adornment.Start" AdornmentText="+" />
+                              Adornment="Adornment.Start" AdornmentText="+"
+                              HelperText="@CountryHint" />
             </MudItem>
             <MudItem xs="8">
                 <MudTextField @bind-Value="_phone" Label="@L["mobile", "Mobile"]" Variant="Variant.Outlined"
-                              InputType="InputType.Telephone" Required="true" />
+                              InputType="InputType.Telephone" Required="true"
+                              HelperText="@(CountryCodeOptional ? L["gateway.test_mobile_hint", "0912… is enough. Start with + for another country."] : null)" />
             </MudItem>
         </MudGrid>
     </DialogContent>
@@ -29,8 +31,15 @@
 @code {
     [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
 
+    /// <summary>Iranian SMS panels accept a local 09… number with no country code, the same as the site OTP form.</summary>
+    [Parameter] public bool CountryCodeOptional { get; set; }
+
     private string _countryCode = "";
     private string _phone = "";
+
+    private string CountryHint => CountryCodeOptional
+        ? L["gateway.test_country_optional", "Optional. Leave empty for a local number such as 0912… (same as the site OTP form). Fill it, or start the number with +, only for another country."]
+        : L["gateway.test_country_required", "Required unless the number already starts with +."];
 
     protected override Task OnInitializedAsync() => L.EnsureLoadedAsync();
 }
