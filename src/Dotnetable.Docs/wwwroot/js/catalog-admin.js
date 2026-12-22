@@ -3561,8 +3561,8 @@ window.DOCS_ADMIN = {
               fa: "گیرندگان را اضافه کنید: کارکنان و مشتریان را با نام، ایمیل یا موبایل جستجو کنید؛ نشانی‌های دیگر را هر کدام در یک خط بنویسید؛ یا **همه کارکنان فعال** / **همه مشتریان فعال** را انتخاب کنید. برای پیامک، شماره محلی مثل ۰۹۱۲ به کد کشور نیاز ندارد (مثل فرم کد ورود سایت). فقط برای کشور دیگر شماره را با + شروع کنید یا کد را پر کنید.",
             },
             {
-              en: "Write the text. `{name}` is replaced with each recipient's name. On email, **Text is HTML** switches the box to the rich editor and sends HTML. SMS, WhatsApp and in-app stay plain text. For SMS the counter shows how many parts the message will cost.",
-              fa: "متن را بنویسید. `{name}` با نام هر گیرنده جایگزین می‌شود. در ایمیل، **متن HTML است** جعبه را به ویرایشگر غنی تبدیل می‌کند و HTML می‌فرستد. پیامک، واتس‌اپ و پیام درون‌سیستمی متن ساده می‌مانند. برای پیامک، شمارنده تعداد بخش‌های پیامک را نشان می‌دهد.",
+              en: "For email, write the subject and the middle text. The message is sent inside the Contact Form layout: the header is the site name and the footer is © year, site name and site address from that website. `{name}` is each recipient's name. **Text is HTML** is on by default. SMS, WhatsApp and in-app stay plain text. For SMS the counter shows how many parts the message will cost.",
+              fa: "برای ایمیل فقط عنوان و متن وسط را بنویسید. پیام داخل قالب فرم تماس می‌رود: هدر نام سایت است و فوتر © سال، نام سایت و آدرس سایت از همان وب‌سایت پر می‌شود. `{name}` نام هر گیرنده است. **متن HTML است** به‌صورت پیش‌فرض روشن است. پیامک، واتس‌اپ و پیام درون‌سیستمی متن ساده می‌مانند. برای پیامک، شمارنده تعداد بخش‌های پیامک را نشان می‌دهد.",
             },
             {
               en: "Press **Send** and confirm. The result shows how many were sent, failed, or skipped because the person has no address for that channel.",

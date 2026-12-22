@@ -112,20 +112,18 @@
                 <MudItem xs="12">
                     @if (UseHtmlEditor)
                     {
-                        <MudText Typo="Typo.body2" Class="mb-1">@L["messages.body", "Text"]</MudText>
+                        <MudText Typo="Typo.body2" Class="mb-1">@BodyLabel</MudText>
                         <MessageHtmlEditor Value="@_body"
                                            OnValueChanged="OnHtmlBodyChanged"
                                            IsReadOnly="_sending" />
-                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">
-                            @L["messages.name_placeholder_hint", "Use {name} to insert each recipient's name."]
-                        </MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-1">@BodyHint</MudText>
                     }
                     else
                     {
-                        <MudTextField @bind-Value="_body" Label="@L["messages.body", "Text"]" Variant="Variant.Outlined"
+                        <MudTextField @bind-Value="_body" Label="@BodyLabel" Variant="Variant.Outlined"
                                       Lines="8" Immediate="true" Disabled="_sending"
                                       MaxLength="@(_channel == MessageChannel.InApp ? 1000 : 20000)"
-                                      HelperText="@L["messages.name_placeholder_hint", "Use {name} to insert each recipient's name."]" />
+                                      HelperText="@BodyHint" />
                     }
                     <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-1">
                         @if (ChannelSupportsHtml(_channel))
@@ -274,7 +272,7 @@
     private MessageChannel _channel = MessageChannel.Email;
     private string? _subject;
     private string _body = "";
-    private bool _bodyIsHtml;
+    private bool _bodyIsHtml = true;
     private EmailAccountType _accountType = EmailAccountType.Info;
     private string? _actionUrl;
 
@@ -397,6 +395,14 @@
     private static bool ChannelSupportsHtml(MessageChannel channel) => channel == MessageChannel.Email;
 
     private bool UseHtmlEditor => _bodyIsHtml && ChannelSupportsHtml(_channel);
+
+    private string BodyLabel => _channel == MessageChannel.Email
+        ? L["messages.email_middle", "Middle text"]
+        : L["messages.body", "Text"];
+
+    private string BodyHint => _channel == MessageChannel.Email
+        ? L["messages.email_shell_hint", "This is the middle of the Contact Form email. Write the subject and this text; the header and the footer (© year, site name, site address) are filled from this website. {name} is each recipient's name."]
+        : L["messages.name_placeholder_hint", "Use {name} to insert each recipient's name."];
 
     private bool HasBody =>
         UseHtmlEditor

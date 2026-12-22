@@ -1,5 +1,6 @@
 using System.Net;
 using Dotnetable.Application.DTOs;
+using Dotnetable.Application.Email;
 using Dotnetable.Application.Interfaces;
 using Dotnetable.Application.Messaging;
 using Dotnetable.Domain.Entities;
@@ -23,6 +24,7 @@ public sealed class MessageComposerService : IMessageComposerService
 
     private readonly IDbContextFactory<AppDbContext> _contextFactory;
     private readonly IEmailService _email;
+    private readonly IEmailTemplateService _templates;
     private readonly ISmsSender _sms;
     private readonly IWhatsAppSender _whatsApp;
     private readonly IMessageLogService _log;
@@ -31,6 +33,7 @@ public sealed class MessageComposerService : IMessageComposerService
     public MessageComposerService(
         IDbContextFactory<AppDbContext> contextFactory,
         IEmailService email,
+        IEmailTemplateService templates,
         ISmsSender sms,
         IWhatsAppSender whatsApp,
         IMessageLogService log,
@@ -38,6 +41,7 @@ public sealed class MessageComposerService : IMessageComposerService
     {
         _contextFactory = contextFactory;
         _email = email;
+        _templates = templates;
         _sms = sms;
         _whatsApp = whatsApp;
         _log = log;
@@ -105,6 +109,10 @@ public sealed class MessageComposerService : IMessageComposerService
         using var batchScope = MessageLogScope.Begin(MessageLogSources.Manual,
             sentByMemberId: request.SentByMemberID, sentByName: request.SentByName);
 
+        var emailFrame = request.Channel == MessageChannel.Email
+            ? await LoadEmailFrameAsync(request.WebsiteID, ct)
+            : null;
+
         foreach (var r in recipients)
         {
             ct.ThrowIfCancellationRequested();
@@ -117,7 +125,7 @@ public sealed class MessageComposerService : IMessageComposerService
             {
                 using var recipientScope = MessageLogScope.Begin(recipientType: r.Type, recipientId: r.Id,
                     recipientName: r.Id is null ? null : r.DisplayName);
-                var (ok, error) = await DeliverAsync(request, r, ct);
+                var (ok, error) = await DeliverAsync(request, r, emailFrame, ct);
                 if (ok) result.Sent++;
                 else
                 {
@@ -133,7 +141,8 @@ public sealed class MessageComposerService : IMessageComposerService
         return result;
     }
 
-    private async Task<(bool Ok, string? Error)> DeliverAsync(ComposeMessageRequest request, MessageRecipient r, CancellationToken ct)
+    private async Task<(bool Ok, string? Error)> DeliverAsync(ComposeMessageRequest request, MessageRecipient r,
+        EmailFrame? emailFrame, CancellationToken ct)
     {
         var name = string.IsNullOrWhiteSpace(r.DisplayName) || r.Id is null ? "" : r.DisplayName;
         var body = Personalize(request.Body, name);
@@ -144,9 +153,11 @@ public sealed class MessageComposerService : IMessageComposerService
             switch (request.Channel)
             {
                 case MessageChannel.Email:
-                    var html = request.BodyIsHtml ? body : PlainToHtml(body);
+                    var middle = request.BodyIsHtml ? body : PlainToHtml(body);
+                    var html = emailFrame!.Apply(middle, name);
+                    var emailSubject = emailFrame.Subject(subject, name);
                     await _email.SendAsync(request.WebsiteID, request.EmailAccountType, r.Email!,
-                        string.IsNullOrEmpty(subject) ? "(no subject)" : subject, html, ct);
+                        string.IsNullOrEmpty(emailSubject) ? "(no subject)" : emailSubject, html, ct);
                     return (true, null);
 
                 case MessageChannel.Sms:
@@ -273,6 +284,63 @@ public sealed class MessageComposerService : IMessageComposerService
         MessageChannel.InApp => r.Type == MessageRecipientType.Member && r.Id is not null,
         _ => false,
     };
+
+    /// <summary>Contact Form shell plus this website's name, address and year for the footer.</summary>
+    private async Task<EmailFrame> LoadEmailFrameAsync(int websiteId, CancellationToken ct)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(ct);
+        var website = await context.Websites.AsNoTracking()
+            .FirstOrDefaultAsync(w => w.WebsiteID == websiteId, ct);
+
+        var language = website?.DefaultLanguageCode;
+        var rtl = false;
+        if (!string.IsNullOrWhiteSpace(language))
+        {
+            rtl = await context.Languages.AsNoTracking()
+                    .Where(l => l.WebsiteID == websiteId && l.LanguageCode == language && l.Active)
+                    .Select(l => (bool?)l.RTLDesign)
+                    .FirstOrDefaultAsync(ct)
+                ?? await context.Languages.AsNoTracking()
+                    .Where(l => l.LanguageCode == language && l.Active)
+                    .Select(l => (bool?)l.RTLDesign)
+                    .FirstOrDefaultAsync(ct)
+                ?? false;
+        }
+
+        var template = await _templates.GetAsync(websiteId, EmailTemplateKeys.ContactFormNotification, language, ct);
+        var tokens = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["SiteName"] = website?.BrandName ?? website?.TradeName ?? "",
+            ["SiteUrl"] = ManualEmailShell.NormalizeSiteUrl(website?.WebsiteAddress),
+            ["Year"] = DateTime.UtcNow.Year.ToString(),
+        };
+        return new EmailFrame(template?.HtmlBody, template?.Subject ?? "", tokens, language, rtl);
+    }
+
+    private sealed class EmailFrame(string? templateHtml, string templateSubject, Dictionary<string, string> tokens, string? language, bool rtl)
+    {
+        public string Apply(string middleHtml, string recipientName)
+        {
+            var filled = new Dictionary<string, string>(tokens, StringComparer.OrdinalIgnoreCase)
+            {
+                ["Name"] = recipientName,
+            };
+            var html = ManualEmailShell.Compose(templateHtml, middleHtml, filled);
+            return string.IsNullOrWhiteSpace(language)
+                ? html
+                : EmailService.ApplyDocumentDirection(html, language, rtl);
+        }
+
+        public string Subject(string typedSubject, string recipientName)
+        {
+            var filled = new Dictionary<string, string>(tokens, StringComparer.OrdinalIgnoreCase)
+            {
+                ["Name"] = recipientName,
+            };
+            var source = string.IsNullOrWhiteSpace(typedSubject) ? templateSubject : typedSubject;
+            return ManualEmailShell.Render(Personalize(source, recipientName), filled).Trim();
+        }
+    }
 
     private static string Personalize(string text, string name) =>
         text.Replace("{name}", name, StringComparison.OrdinalIgnoreCase).Replace("{نام}", name, StringComparison.Ordinal);

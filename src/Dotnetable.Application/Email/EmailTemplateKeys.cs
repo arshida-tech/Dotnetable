@@ -50,6 +50,12 @@ public static class EmailTemplateDefaults
     private const string TextMuted = "#7b8488";
     private const string FontFamily = "'Segoe UI', 'Open Sans', Arial, sans-serif";
 
+    /// <summary>
+    /// Same shell as the Contact Form template: site name in the header, the given HTML in the middle,
+    /// and a footer of <c>© {{Year}} {{SiteName}} · {{SiteUrl}}</c>. Tokens are filled by the sender.
+    /// </summary>
+    public static string WrapContent(string innerHtml) => Layout(string.Empty, innerHtml);
+
     /// <summary>Wraps inner content HTML in the shared, table-based, email-safe layout shell.
     /// <c>dir</c>/<c>lang</c> are set at send time from the target language (including RTL).</summary>
     private static string Layout(string title, string innerHtml) =>
