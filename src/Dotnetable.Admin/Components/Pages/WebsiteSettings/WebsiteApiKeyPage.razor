@@ -66,6 +66,49 @@ else
     </MudGrid>
 }
 
+@inject Dotnetable.Infrastructure.Services.EhrazinoService Ehrazino
+
+@if (!_loading && _websiteId > 0)
+{
+    <MudPaper Class="pa-6 mt-4" Elevation="1" @key="_websiteId">
+        <MudText Typo="Typo.h6">احرازینو | تطبیق کد ملی و موبایل با پیامک</MudText>
+        @if (!Ehrazino.Ready)
+        {
+            <MudAlert Severity="Severity.Warning">ابتدا مدیر سرور باید Ehrazino:DatabasePath و Ehrazino:MasterKey را در ادمین و API تنظیم کند.</MudAlert>
+        }
+        else
+        {
+            <MudText>@(_activeCap > 0 ? $"فعال با سقف {_activeCap} درخواست در ۲۴ ساعت" : "غیرفعال")</MudText>
+            <MudTextField T="string" Label="کلید اختصاصی احرازینو برای فعال‌سازی یا تغییر تنظیمات" InputType="InputType.Password" @bind-Value="_providerKey" />
+            <MudNumericField T="int" Label="سقف درخواست در ۲۴ ساعت" Min="1" Max="10000" @bind-Value="_cap" />
+            <MudButton Color="Color.Primary" OnClick="@(() => SaveProvider(false))">ذخیره و فعال‌سازی</MudButton>
+            @if (_activeCap > 0)
+            {
+                <MudButton Color="Color.Error" OnClick="@(() => SaveProvider(true))">غیرفعال‌سازی و حذف کلید</MudButton>
+            }
+        }
+    </MudPaper>
+}
+
+@code {
+    private int _activeCap, _cap;
+    private string _providerKey = "";
+
+    private void SaveProvider(bool disable)
+    {
+        try
+        {
+            Ehrazino.Configure(_websiteId, _providerKey?.Trim() ?? "", disable ? 0 : _cap);
+            _activeCap = disable ? 0 : _cap;
+            Snackbar.Add("تنظیمات احرازینو ذخیره شد", Severity.Success);
+        }
+        catch (Exception)
+        {
+            Snackbar.Add("ذخیره انجام نشد. کلید، سقف و دسترسی فایل را بررسی کنید.", Severity.Error);
+        }
+        finally { _providerKey = ""; }
+    }
+}
 @code {
     private bool _loading = true;
     private bool _isMaster;
@@ -94,6 +137,11 @@ else
     private async Task LoadAsync()
     {
         _loading = true;
+        _providerKey = "";
+        _activeCap = 0;
+        try { if (Ehrazino.Ready) _activeCap = Ehrazino.DailyLimit(_websiteId); }
+        catch (Exception) { Snackbar.Add("خواندن تنظیمات احرازینو ممکن نیست", Severity.Error); }
+        _cap = _activeCap > 0 ? _activeCap : 20;
         var website = await WebsiteService.GetByIdAsync(_websiteId);
         _authCode = website?.AuthCode.ToString() ?? string.Empty;
         _sampleRequest = $"curl \"https://your-api-domain/api/siteinfo\" \\\n  -H \"X-Website-Key: {_authCode}\" \\\n  -H \"X-Api-Version: 1.0\"";

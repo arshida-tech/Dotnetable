@@ -111,6 +111,12 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IWebsiteClientService, WebsiteClientService>();
         services.AddScoped<IWebsiteClientAddressService, WebsiteClientAddressService>();
         services.AddScoped<IWebsiteClientAuthService, WebsiteClientAuthService>();
+        services.AddScoped<EhrazinoService>();
+        services.AddHttpClient("Ehrazino", c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(15);
+            c.MaxResponseContentBufferSize = 65536;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddScoped<IWebsiteService, WebsiteService>();
         services.AddScoped<IPolicyService, PolicyService>();
         services.AddScoped<IRoleService, RoleService>();
