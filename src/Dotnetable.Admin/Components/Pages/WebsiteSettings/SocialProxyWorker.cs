@@ -34,7 +34,7 @@ public static class SocialProxyWorker
             ["cf-connecting-ip", "x-forwarded-for", "x-real-ip", "cf-ray", "cf-ipcountry", "cf-visitor", "host", "x-proxy-key", "content-length", "transfer-encoding", "connection", "keep-alive", "te", "trailer", "upgrade", "expect"]
               .forEach((name) => headers.delete(name));
 
-            // A streamed body makes the worker throw before Telegram is called.
+            // A streamed body makes the worker throw before the social API is called.
             const method = request.method.toUpperCase();
             const body = method === "GET" || method === "HEAD" ? undefined : await request.arrayBuffer();
 

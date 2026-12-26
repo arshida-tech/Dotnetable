@@ -11,17 +11,20 @@ public sealed class SocialPublishService : ISocialPublishService
     private readonly IDbContextFactory<AppDbContext> _contexts;
     private readonly IInstagramPublishService _instagram;
     private readonly TelegramPublishService _telegram;
+    private readonly BalePublishService _bale;
     private readonly XPublishService _x;
 
     public SocialPublishService(
         IDbContextFactory<AppDbContext> contexts,
         IInstagramPublishService instagram,
         TelegramPublishService telegram,
+        BalePublishService bale,
         XPublishService x)
     {
         _contexts = contexts;
         _instagram = instagram;
         _telegram = telegram;
+        _bale = bale;
         _x = x;
     }
 
@@ -33,22 +36,25 @@ public sealed class SocialPublishService : ISocialPublishService
             .Where(p => postIds.Contains(p.PostID)).Select(p => p.PostID).ToListAsync(ct);
         var telegram = await context.PostTelegramPublications.AsNoTracking()
             .Where(p => postIds.Contains(p.PostID)).Select(p => p.PostID).ToListAsync(ct);
+        var bale = await context.PostBalePublications.AsNoTracking()
+            .Where(p => postIds.Contains(p.PostID)).Select(p => p.PostID).ToListAsync(ct);
         var x = await context.PostXPublications.AsNoTracking()
             .Where(p => postIds.Contains(p.PostID)).Select(p => p.PostID).ToListAsync(ct);
-        return Flags(postIds, instagram, telegram, x);
+        return Flags(postIds, instagram, telegram, bale, x);
     }
 
     private static Dictionary<int, SocialSentFlags> Flags(
-        IReadOnlyCollection<int> ids, List<int> instagram, List<int> telegram, List<int> x)
+        IReadOnlyCollection<int> ids, List<int> instagram, List<int> telegram, List<int> bale, List<int> x)
     {
         var ig = instagram.ToHashSet();
         var tg = telegram.ToHashSet();
+        var bl = bale.ToHashSet();
         var xs = x.ToHashSet();
         var result = new Dictionary<int, SocialSentFlags>();
         foreach (var id in ids.Distinct())
         {
-            var flags = new SocialSentFlags { Instagram = ig.Contains(id), Telegram = tg.Contains(id), X = xs.Contains(id) };
-            if (flags.Instagram || flags.Telegram || flags.X)
+            var flags = new SocialSentFlags { Instagram = ig.Contains(id), Telegram = tg.Contains(id), Bale = bl.Contains(id), X = xs.Contains(id) };
+            if (flags.Instagram || flags.Telegram || flags.Bale || flags.X)
                 result[id] = flags;
         }
 
@@ -63,35 +69,41 @@ public sealed class SocialPublishService : ISocialPublishService
             .Where(p => productIds.Contains(p.ProductID)).Select(p => p.ProductID).ToListAsync(ct);
         var telegram = await context.ProductTelegramPublications.AsNoTracking()
             .Where(p => productIds.Contains(p.ProductID)).Select(p => p.ProductID).ToListAsync(ct);
+        var bale = await context.ProductBalePublications.AsNoTracking()
+            .Where(p => productIds.Contains(p.ProductID)).Select(p => p.ProductID).ToListAsync(ct);
         var x = await context.ProductXPublications.AsNoTracking()
             .Where(p => productIds.Contains(p.ProductID)).Select(p => p.ProductID).ToListAsync(ct);
-        return Flags(productIds, instagram, telegram, x);
+        return Flags(productIds, instagram, telegram, bale, x);
     }
 
     public Task<SocialPublishResult> PublishAsync(int postId, InstagramPublishRequest request, CancellationToken ct = default) =>
         RunAsync(request,
             filtered => _instagram.PublishAsync(postId, filtered, ct),
             () => _telegram.PublishAsync(postId, request, ct),
+            () => _bale.PublishAsync(postId, request, ct),
             () => _x.PublishAsync(postId, request, ct));
 
     public Task<SocialPublishResult> PublishProductAsync(int productId, InstagramPublishRequest request, CancellationToken ct = default) =>
         RunAsync(request,
             filtered => _instagram.PublishProductAsync(productId, filtered, ct),
             () => _telegram.PublishProductAsync(productId, request, ct),
+            () => _bale.PublishProductAsync(productId, request, ct),
             () => _x.PublishProductAsync(productId, request, ct));
 
     private static async Task<SocialPublishResult> RunAsync(
         InstagramPublishRequest request,
         Func<InstagramPublishRequest, Task> instagram,
         Func<Task> telegram,
+        Func<Task> bale,
         Func<Task> x)
     {
-        if (!request.SendInstagram && !request.SendTelegram && !request.SendX)
-            throw new InstagramException("Choose Instagram, Telegram, or X.");
+        if (!request.SendInstagram && !request.SendTelegram && !request.SendBale && !request.SendX)
+            throw new InstagramException("Choose Instagram, Telegram, Bale, or X.");
 
         var errors = new List<string>();
         var sentInstagram = false;
         var sentTelegram = false;
+        var sentBale = false;
         var sentX = false;
         if (request.SendInstagram)
         {
@@ -132,7 +144,20 @@ public sealed class SocialPublishService : ISocialPublishService
             }
         }
 
-        return new SocialPublishResult { Instagram = sentInstagram, Telegram = sentTelegram, X = sentX, Errors = errors };
+        if (request.SendBale)
+        {
+            try
+            {
+                await bale();
+                sentBale = true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                errors.Add("Bale: " + ex.Message);
+            }
+        }
+
+        return new SocialPublishResult { Instagram = sentInstagram, Telegram = sentTelegram, Bale = sentBale, X = sentX, Errors = errors };
     }
 
     internal static InstagramPublishRequest ForInstagram(InstagramPublishRequest request)

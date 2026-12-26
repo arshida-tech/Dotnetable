@@ -4,13 +4,19 @@ using Dotnetable.Application.Instagram;
 
 namespace Dotnetable.Infrastructure.Social;
 
-public sealed class TelegramBotClient : ITelegramBot
+public class TelegramBotClient : ITelegramBot
 {
     private readonly HttpClient _http;
+    private readonly string _apiRoot;
+    private readonly bool _supportsLinkPreviewOptions;
+    private readonly string _serviceName;
 
-    public TelegramBotClient(HttpClient http)
+    public TelegramBotClient(HttpClient http, string apiRoot = "https://api.telegram.org", bool supportsLinkPreviewOptions = true)
     {
         _http = http;
+        _apiRoot = apiRoot.TrimEnd('/');
+        _supportsLinkPreviewOptions = supportsLinkPreviewOptions;
+        _serviceName = apiRoot.Contains("bale.ai", StringComparison.OrdinalIgnoreCase) ? "Bale" : "Telegram";
         _http.Timeout = TimeSpan.FromMinutes(3);
     }
 
@@ -35,7 +41,7 @@ public sealed class TelegramBotClient : ITelegramBot
             ["text"] = text,
             ["parse_mode"] = "HTML",
         };
-        if (!string.IsNullOrWhiteSpace(previewUrl))
+        if (_supportsLinkPreviewOptions && !string.IsNullOrWhiteSpace(previewUrl))
         {
             fields["link_preview_options"] = JsonSerializer.Serialize(new
             {
@@ -110,7 +116,7 @@ public sealed class TelegramBotClient : ITelegramBot
 
     private async Task<JsonDocument> SendAsync(HttpMethod httpMethod, string botToken, string methodAndQuery, HttpContent? body, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(httpMethod, "https://api.telegram.org/bot" + botToken + "/" + methodAndQuery) { Content = body };
+        using var request = new HttpRequestMessage(httpMethod, _apiRoot + "/bot" + botToken + "/" + methodAndQuery) { Content = body };
         SocialProxyAddress.Apply(request);
         HttpResponseMessage response;
         try
@@ -127,7 +133,7 @@ public sealed class TelegramBotClient : ITelegramBot
             }
 
             detail = detail.Replace(botToken, "…", StringComparison.Ordinal);
-            throw new SocialPublishException("Telegram request to " + request.RequestUri?.GetLeftPart(UriPartial.Authority) + " failed. " + detail);
+            throw new SocialPublishException(_serviceName + " request to " + request.RequestUri?.GetLeftPart(UriPartial.Authority) + " failed. " + detail);
         }
 
         using (response)
@@ -145,7 +151,7 @@ public sealed class TelegramBotClient : ITelegramBot
             }
 
             doc?.Dispose();
-            throw new SocialPublishException(TelegramApiError.Describe((int)response.StatusCode, payload, botToken));
+            throw new SocialPublishException(TelegramApiError.Describe((int)response.StatusCode, payload, botToken, _serviceName));
         }
     }
 

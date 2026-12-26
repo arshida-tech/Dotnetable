@@ -84,6 +84,7 @@ public static class SettingSecretBackfill
         count += await RewriteAsync(context, "WebsiteCaptchaSettings", "WebsiteCaptchaSettingID", "TurnstileSecretKey", ct);
         count += await RewriteAsync(context, "WebsiteInstagramAccounts", "WebsiteInstagramAccountID", "AccessToken", ct);
         count += await RewriteAsync(context, "WebsiteTelegramAccounts", "WebsiteTelegramAccountID", "BotToken", ct);
+        count += await RewriteAsync(context, "WebsiteBaleAccounts", "WebsiteBaleAccountID", "BotToken", ct);
         count += await RewriteAsync(context, "WebsiteXAccounts", "WebsiteXAccountID", "ApiKey", ct);
         count += await RewriteAsync(context, "WebsiteXAccounts", "WebsiteXAccountID", "ApiSecret", ct);
         count += await RewriteAsync(context, "WebsiteXAccounts", "WebsiteXAccountID", "AccessToken", ct);
@@ -124,6 +125,7 @@ public static class SettingSecretBackfill
             "WebsiteCaptchaSettings" => await MarkCaptchaAsync(context, ids, ct),
             "WebsiteInstagramAccounts" => await MarkInstagramAsync(context, ids, ct),
             "WebsiteTelegramAccounts" => await MarkTelegramAsync(context, ids, ct),
+            "WebsiteBaleAccounts" => await MarkBaleAsync(context, ids, ct),
             "WebsiteXAccounts" => await MarkXAsync(context, ids, valueColumn, ct),
             "Websites" => await MarkWebsiteProxyAsync(context, ids, ct),
             _ => 0,
@@ -228,6 +230,14 @@ public static class SettingSecretBackfill
     private static async Task<int> MarkTelegramAsync(AppDbContext context, List<int> ids, CancellationToken ct)
     {
         var rows = await context.WebsiteTelegramAccounts.Where(s => ids.Contains(s.WebsiteTelegramAccountID)).ToListAsync(ct);
+        foreach (var row in rows)
+            context.Entry(row).Property(s => s.BotToken).IsModified = true;
+        return rows.Count;
+    }
+
+    private static async Task<int> MarkBaleAsync(AppDbContext context, List<int> ids, CancellationToken ct)
+    {
+        var rows = await context.WebsiteBaleAccounts.Where(s => ids.Contains(s.WebsiteBaleAccountID)).ToListAsync(ct);
         foreach (var row in rows)
             context.Entry(row).Property(s => s.BotToken).IsModified = true;
         return rows.Count;

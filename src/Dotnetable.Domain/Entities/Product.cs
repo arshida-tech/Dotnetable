@@ -100,6 +100,8 @@ public partial class Product
 
     public virtual ProductTelegramPublication? ProductTelegramPublication { get; set; }
 
+    public virtual ProductBalePublication? ProductBalePublication { get; set; }
+
     public virtual ProductXPublication? ProductXPublication { get; set; }
 
     public virtual ICollection<ProductQuestion> ProductQuestions { get; set; } = new List<ProductQuestion>();

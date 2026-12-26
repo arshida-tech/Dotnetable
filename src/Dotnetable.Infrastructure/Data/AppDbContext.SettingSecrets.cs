@@ -29,6 +29,7 @@ public partial class AppDbContext
         Widen(modelBuilder.Entity<WebsiteCaptchaSetting>().Property(e => e.TurnstileSecretKey));
         Widen(modelBuilder.Entity<WebsiteInstagramAccount>().Property(e => e.AccessToken));
         Widen(modelBuilder.Entity<WebsiteTelegramAccount>().Property(e => e.BotToken));
+        Widen(modelBuilder.Entity<WebsiteBaleAccount>().Property(e => e.BotToken));
         Widen(modelBuilder.Entity<WebsiteXAccount>().Property(e => e.ApiKey));
         Widen(modelBuilder.Entity<WebsiteXAccount>().Property(e => e.ApiSecret));
         Widen(modelBuilder.Entity<WebsiteXAccount>().Property(e => e.AccessToken));
@@ -50,6 +51,7 @@ public partial class AppDbContext
         Protect(modelBuilder.Entity<WebsiteCaptchaSetting>().Property(e => e.TurnstileSecretKey)!, key);
         Protect(modelBuilder.Entity<WebsiteInstagramAccount>().Property(e => e.AccessToken), key);
         Protect(modelBuilder.Entity<WebsiteTelegramAccount>().Property(e => e.BotToken), key);
+        Protect(modelBuilder.Entity<WebsiteBaleAccount>().Property(e => e.BotToken), key);
         Protect(modelBuilder.Entity<WebsiteXAccount>().Property(e => e.ApiKey), key);
         Protect(modelBuilder.Entity<WebsiteXAccount>().Property(e => e.ApiSecret), key);
         Protect(modelBuilder.Entity<WebsiteXAccount>().Property(e => e.AccessToken), key);

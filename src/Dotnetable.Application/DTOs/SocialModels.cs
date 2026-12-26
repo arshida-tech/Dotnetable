@@ -5,6 +5,7 @@ public sealed class SocialSentFlags
 {
     public bool Instagram { get; init; }
     public bool Telegram { get; init; }
+    public bool Bale { get; init; }
     public bool X { get; init; }
 }
 
@@ -13,6 +14,7 @@ public sealed class SocialPublishResult
 {
     public bool Instagram { get; init; }
     public bool Telegram { get; init; }
+    public bool Bale { get; init; }
     public bool X { get; init; }
     public IReadOnlyList<string> Errors { get; init; } = [];
 }

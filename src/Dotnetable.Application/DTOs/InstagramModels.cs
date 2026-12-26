@@ -58,6 +58,9 @@ public sealed class InstagramMediaItem
     /// <summary>Included when <see cref="InstagramPublishRequest.SendTelegram"/> is on.</summary>
     public bool ToTelegram { get; set; } = true;
 
+    /// <summary>Included when <see cref="InstagramPublishRequest.SendBale"/> is on.</summary>
+    public bool ToBale { get; set; } = true;
+
     /// <summary>Included when <see cref="InstagramPublishRequest.SendX"/> is on.</summary>
     public bool ToX { get; set; } = true;
 }
@@ -79,6 +82,8 @@ public sealed class InstagramPublishRequest
 
     public bool SendTelegram { get; set; }
 
+    public bool SendBale { get; set; }
+
     public bool SendX { get; set; }
 
     /// <summary>Instagram channel to use. Null uses the only saved channel.</summary>
@@ -86,6 +91,9 @@ public sealed class InstagramPublishRequest
 
     /// <summary>Telegram channel to use. Null uses the only saved channel.</summary>
     public int? TelegramAccountId { get; set; }
+
+    /// <summary>Bale channel to use. Null uses the only saved channel.</summary>
+    public int? BaleAccountId { get; set; }
 
     /// <summary>X channel to use. Null uses the only saved channel.</summary>
     public int? XAccountId { get; set; }

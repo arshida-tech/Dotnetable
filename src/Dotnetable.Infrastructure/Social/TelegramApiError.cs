@@ -5,7 +5,7 @@ namespace Dotnetable.Infrastructure.Social;
 /// <summary>Turns a Telegram or worker response into the text shown on Check and save.</summary>
 internal static class TelegramApiError
 {
-    public static string Describe(int status, string? payload, string botToken)
+    public static string Describe(int status, string? payload, string botToken, string serviceName = "Telegram")
     {
         var body = payload ?? "";
         if (!string.IsNullOrEmpty(botToken))
@@ -21,14 +21,14 @@ internal static class TelegramApiError
             {
                 var text = description.GetString()!;
                 return text.Contains("chat not found", StringComparison.OrdinalIgnoreCase)
-                    ? "Telegram could not find that chat. Use @name or t.me/name for a public channel, or the numeric id that starts with -100. The bot must be an admin of the channel."
+                    ? serviceName + " could not find that chat. Check the channel username or numeric chat id, and confirm the bot is an admin."
                     : text;
             }
 
             if (root.TryGetProperty("error", out var error)
                 && error.ValueKind == JsonValueKind.String
                 && !string.IsNullOrWhiteSpace(error.GetString()))
-                return "The proxy could not call Telegram: " + error.GetString();
+                return "The proxy could not call " + serviceName + ": " + error.GetString();
         }
         catch (JsonException)
         {
@@ -42,7 +42,7 @@ internal static class TelegramApiError
         if (plain.Length is > 0 and <= 180 && !plain.StartsWith('{'))
             return plain;
         return status is >= 200 and < 300
-            ? "Telegram refused the request. Confirm the bot is an admin of that chat."
-            : "Telegram did not return a readable answer (" + status.ToString(System.Globalization.CultureInfo.InvariantCulture) + ").";
+            ? serviceName + " refused the request. Confirm the bot is an admin of that chat."
+            : serviceName + " did not return a readable answer (" + status.ToString(System.Globalization.CultureInfo.InvariantCulture) + ").";
     }
 }

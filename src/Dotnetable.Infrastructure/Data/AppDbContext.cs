@@ -241,6 +241,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<PostTelegramPublication> PostTelegramPublications { get; set; }
 
+    public virtual DbSet<PostBalePublication> PostBalePublications { get; set; }
+
     public virtual DbSet<PostXPublication> PostXPublications { get; set; }
 
     public virtual DbSet<PostLocation> PostLocations { get; set; }
@@ -266,6 +268,8 @@ public partial class AppDbContext : DbContext
     public virtual DbSet<ProductInstagramPublication> ProductInstagramPublications { get; set; }
 
     public virtual DbSet<ProductTelegramPublication> ProductTelegramPublications { get; set; }
+
+    public virtual DbSet<ProductBalePublication> ProductBalePublications { get; set; }
 
     public virtual DbSet<ProductXPublication> ProductXPublications { get; set; }
 
@@ -394,6 +398,8 @@ public partial class AppDbContext : DbContext
     public virtual DbSet<WebsiteInstagramAccount> WebsiteInstagramAccounts { get; set; }
 
     public virtual DbSet<WebsiteTelegramAccount> WebsiteTelegramAccounts { get; set; }
+
+    public virtual DbSet<WebsiteBaleAccount> WebsiteBaleAccounts { get; set; }
 
     public virtual DbSet<WebsiteXAccount> WebsiteXAccounts { get; set; }
 

@@ -59,7 +59,7 @@
 
     private string Intro => Persian
         ? "اگر سرور به graph.facebook.com، api.telegram.org یا api.x.com وصل نمی‌شود، آدرس ورکر را ذخیره کنید. خالی یعنی درخواست مستقیم. اینستاگرام هنوز عکس را از نشانی عمومی خودش دانلود می‌کند؛ پروکسی فقط تماس API این سرور را رد می‌کند."
-        : "Save the worker address when this server cannot reach graph.facebook.com, api.telegram.org, or api.x.com. Empty means a direct call. Instagram still downloads the photo from its public address. The proxy only carries this server's API calls.";
+        : "Save the worker address when this server cannot reach graph.facebook.com, api.telegram.org, tapi.bale.ai, or api.x.com. Empty means a direct call. Instagram still downloads the photo from its public address. The proxy only carries this server's API calls.";
 
     private IEnumerable<string> Steps => Persian ? StepsFa : StepsEn;
 
@@ -74,7 +74,7 @@
 
     private static readonly string[] StepsEn =
     [
-        "Create a Cloudflare Worker and replace its script with the one below. If an older script is already published, paste this one and deploy again, or Telegram Check and save fails.",
+        "Create a Cloudflare Worker and replace its script with the one below. If an older script is already published, paste this one and deploy again, or Telegram or Bale Check and save fails.",
         "If you want a key, put the same text in the script SECRET and in the key field on this page. Leave both empty to skip the check.",
         "Publish the worker at an address such as https://worker-blue-v2.xapi.workers.dev and save that address here.",
         "The app calls {worker}/proxy/b64/{base64url of the real API URL}. Authorization and the body stay as they are. The X signature is still computed for api.x.com.",

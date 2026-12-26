@@ -10,7 +10,7 @@
 <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
     <MudStack Spacing="0">
         <MudText Typo="Typo.h5" Class="fw-bold">@L["social_publish", "Social publishing"]</MudText>
-        <MudText Typo="Typo.body2" Color="Color.Secondary">@L["social_publish.subtitle_many", "Instagram, Telegram, and X channels used when a post or a product is sent. A website can keep more than one of each."]</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">@L["social_publish.subtitle_many", "Instagram, Telegram, Bale, and X channels used when a post or a product is sent. A website can keep more than one of each."]</MudText>
     </MudStack>
     @if (_isMaster)
     {
@@ -24,6 +24,7 @@
     <MudTabPanel Text="@L["social_publish.accounts", "Accounts"]" Icon="@Icons.Material.Filled.Share">
         <InstagramAccountPanel WebsiteId="_websiteId" CanEdit="true" />
         <TelegramAccountPanel WebsiteId="_websiteId" CanEdit="true" />
+        <BaleAccountPanel WebsiteId="_websiteId" CanEdit="true" />
         <XAccountPanel WebsiteId="_websiteId" CanEdit="true" />
     </MudTabPanel>
     <MudTabPanel Text="@L["social_proxy.title", "Outbound proxy"]" Icon="@Icons.Material.Filled.VpnLock">

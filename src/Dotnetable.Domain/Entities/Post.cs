@@ -92,6 +92,8 @@ public partial class Post
 
     public virtual PostTelegramPublication? PostTelegramPublication { get; set; }
 
+    public virtual PostBalePublication? PostBalePublication { get; set; }
+
     public virtual PostXPublication? PostXPublication { get; set; }
 
     public virtual PostLocation? PostLocation { get; set; }

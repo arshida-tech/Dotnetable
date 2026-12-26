@@ -8,6 +8,7 @@
 @inject IShortLinkService ShortLinks
 @inject IInstagramAccountService InstagramAccounts
 @inject ITelegramAccountService TelegramAccounts
+@inject IBaleAccountService BaleAccounts
 @inject IXAccountService XAccounts
 @inject ILanguageService Languages
 @inject IDialogService DialogService
@@ -16,7 +17,7 @@
 
 <MudDialog>
     <TitleContent>
-        <MudText Typo="Typo.h6">@L["posts.social_send", "Send to Instagram, Telegram, or X"]</MudText>
+        <MudText Typo="Typo.h6">@L["posts.social_send", "Send to Instagram, Telegram, Bale, or X"]</MudText>
     </TitleContent>
     <DialogContent>
         @if (_loading)
@@ -37,15 +38,30 @@
                     <MudCheckBox T="bool" Value="_sendTelegram" ValueChanged="OnSendTelegram" Color="Color.Primary"
                                  Label="@L["posts.tg_network", "Telegram"]" />
                 }
+                @if (_baleAccounts.Count > 0)
+                {
+                    <MudCheckBox T="bool" Value="_sendBale" ValueChanged="OnSendBale" Color="Color.Primary"
+                                 Label="@L["posts.bale_network", "Bale"]" />
+                }
                 @if (_xAccounts.Count > 0)
                 {
                     <MudCheckBox T="bool" Value="_sendX" ValueChanged="OnSendX" Color="Color.Primary"
                                  Label="@L["posts.x_network", "X"]" />
                 }
             </MudStack>
-            @if (_igAccounts.Count == 0 && _tgAccounts.Count == 0 && _xAccounts.Count == 0)
+            @if (_igAccounts.Count == 0 && _tgAccounts.Count == 0 && _baleAccounts.Count == 0 && _xAccounts.Count == 0)
             {
-                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@L["posts.social_missing_body", "Instagram, Telegram, and X have no saved account for this website. Open Social publishing under Website if you want to fill them in."]</MudAlert>
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@L["posts.social_missing_body", "Instagram, Telegram, Bale, and X have no saved account for this website. Open Social publishing under Website if you want to fill them in."]</MudAlert>
+            }
+            @if (_sendBale && _baleAccounts.Count > 1)
+            {
+                <MudSelect T="int" Value="_baleAccountId" ValueChanged="OnBaleAccount" Class="mb-2" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           Label="@L["posts.bale_channel", "Bale channel"]">
+                    @foreach (var account in _baleAccounts)
+                    {
+                        <MudSelectItem T="int" Value="@account.AccountId">@ChannelLabel(account.Title, account.ChatId, account.LanguageCode)</MudSelectItem>
+                    }
+                </MudSelect>
             }
             @if (_sendInstagram && _igAccounts.Count > 1)
             {
@@ -188,6 +204,10 @@
                             {
                                 <MudCheckBox T="bool" Value="_items[index].ToTelegram" ValueChanged="@(v => _items[index].ToTelegram = v)" Label="TG" />
                             }
+                            @if (_sendBale)
+                            {
+                                <MudCheckBox T="bool" Value="_items[index].ToBale" ValueChanged="@(v => _items[index].ToBale = v)" Label="BL" />
+                            }
                             @if (_sendX)
                             {
                                 <MudCheckBox T="bool" Value="_items[index].ToX" ValueChanged="@(v => _items[index].ToX = v)" Label="X" />
@@ -266,12 +286,15 @@
     private bool _useExcerpt = true;
     private bool _sendInstagram;
     private bool _sendTelegram;
+    private bool _sendBale;
     private bool _sendX;
     private int _igAccountId;
     private int _tgAccountId;
+    private int _baleAccountId;
     private int _xAccountId;
     private List<InstagramAccountStatus> _igAccounts = new();
     private List<TelegramAccountStatus> _tgAccounts = new();
+    private List<TelegramAccountStatus> _baleAccounts = new();
     private List<XAccountStatus> _xAccounts = new();
     private readonly List<ContentLang> _langs = new();
     private string _langCode = "";
@@ -338,9 +361,11 @@
         _websiteId = websiteId;
         _igAccounts = (await InstagramAccounts.ListAsync(websiteId)).Where(account => account.Connected).ToList();
         _tgAccounts = (await TelegramAccounts.ListAsync(websiteId)).Where(account => account.Connected).ToList();
+        _baleAccounts = (await BaleAccounts.ListAsync(websiteId)).Where(account => account.Connected).ToList();
         _xAccounts = (await XAccounts.ListAsync(websiteId)).Where(account => account.Connected).ToList();
         _sendInstagram = _igAccounts.Count > 0;
         _sendTelegram = _tgAccounts.Count > 0;
+        _sendBale = _baleAccounts.Count > 0;
         _sendX = _xAccounts.Count > 0;
         _langs.Clear();
         var languages = await Languages.GetActiveForWebsiteAsync(websiteId);
@@ -428,6 +453,7 @@
     {
         _igAccountId = SocialChannelChoice.Prefer(_igAccounts.Select(account => (account.AccountId, account.LanguageCode)).ToList(), _langCode);
         _tgAccountId = SocialChannelChoice.Prefer(_tgAccounts.Select(account => (account.AccountId, account.LanguageCode)).ToList(), _langCode);
+        _baleAccountId = SocialChannelChoice.Prefer(_baleAccounts.Select(account => (account.AccountId, account.LanguageCode)).ToList(), _langCode);
         _xAccountId = SocialChannelChoice.Prefer(_xAccounts.Select(account => (account.AccountId, account.LanguageCode)).ToList(), _langCode);
     }
 
@@ -454,6 +480,12 @@
     private Task OnTgAccount(int id)
     {
         _tgAccountId = id;
+        return Task.CompletedTask;
+    }
+
+    private Task OnBaleAccount(int id)
+    {
+        _baleAccountId = id;
         return Task.CompletedTask;
     }
 
@@ -543,6 +575,7 @@
     }
     private void OnSendInstagram(bool value) => _sendInstagram = value;
     private void OnSendTelegram(bool value) => _sendTelegram = value;
+    private void OnSendBale(bool value) => _sendBale = value;
     private void OnSendX(bool value) => _sendX = value;
 
     private void AddLink()
@@ -721,7 +754,7 @@
     private async Task SendAsync()
     {
         if (_busy) return;
-        if (!_sendInstagram && !_sendTelegram && !_sendX)
+        if (!_sendInstagram && !_sendTelegram && !_sendBale && !_sendX)
         {
             Snackbar.Add(L["posts.social_pick", "Choose Instagram, Telegram, or X."], Severity.Warning);
             return;
@@ -736,7 +769,7 @@
             Snackbar.Add(L["posts.ig_max", "Instagram accepts at most 10 items."], Severity.Warning);
             return;
         }
-        if (_items.Count == 0 && !(_sendTelegram || _sendX))
+        if (_items.Count == 0 && !(_sendTelegram || _sendBale || _sendX))
         {
             Snackbar.Add(L["posts.ig_need_media", "Add a photo or a video."], Severity.Warning);
             return;
@@ -754,9 +787,11 @@
                 CoverIndex = _coverIndex,
                 SendInstagram = _sendInstagram,
                 SendTelegram = _sendTelegram,
+                SendBale = _sendBale,
                 SendX = _sendX,
                 InstagramAccountId = _sendInstagram && _igAccountId > 0 ? _igAccountId : null,
                 TelegramAccountId = _sendTelegram && _tgAccountId > 0 ? _tgAccountId : null,
+                BaleAccountId = _sendBale && _baleAccountId > 0 ? _baleAccountId : null,
                 XAccountId = _sendX && _xAccountId > 0 ? _xAccountId : null,
                 ContentLanguageCode = _useExcerpt && !string.IsNullOrWhiteSpace(_langCode) && !SameLanguage(_langCode, _defaultLanguage)
                     ? _langCode
@@ -769,8 +804,8 @@
                 ? await Publisher.PublishProductAsync(ProductId, request)
                 : await Publisher.PublishAsync(PostId, request);
             foreach (var error in sent.Errors)
-                Snackbar.Add(error, sent.Instagram || sent.Telegram || sent.X ? Severity.Warning : Severity.Error);
-            if (!sent.Instagram && !sent.Telegram && !sent.X)
+                Snackbar.Add(error, sent.Instagram || sent.Telegram || sent.Bale || sent.X ? Severity.Warning : Severity.Error);
+            if (!sent.Instagram && !sent.Telegram && !sent.Bale && !sent.X)
                 return;
             Snackbar.Add(L["posts.social_published", "Sent to the selected networks."], Severity.Success);
             MudDialog.Close(DialogResult.Ok(sent));
@@ -796,6 +831,7 @@
         Crop = draft.Crop,
         ToInstagram = draft.ToInstagram,
         ToTelegram = draft.ToTelegram,
+        ToBale = draft.ToBale,
         ToX = draft.ToX,
     };
 
@@ -810,6 +846,7 @@
         public ImageCropRect? Crop { get; set; }
         public bool ToInstagram { get; set; } = true;
         public bool ToTelegram { get; set; } = true;
+        public bool ToBale { get; set; } = true;
         public bool ToX { get; set; } = true;
         public string? PreviewUrl { get; set; }
         public string Label { get; set; } = "";

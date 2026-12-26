@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219075029_AddContactMobileVerified";
+    public override string LastMigrationId => "20261226094200_AddBaleSocialPublishing";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -6043,6 +6043,23 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Posts", "dbo");
             });
 
+        modelBuilder.Entity("Dotnetable.Domain.Entities.PostBalePublication", b =>
+            {
+                b.Property<int>("PostID")
+                    .HasColumnType("int");
+
+                b.Property<string>("MessageId")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<DateTime>("PublishedAt")
+                    .HasColumnType("datetime");
+
+                b.HasKey("PostID");
+
+                b.ToTable("PostBalePublications", "dbo");
+            });
+
         modelBuilder.Entity("Dotnetable.Domain.Entities.PostCategory", b =>
             {
                 b.Property<int>("PostID")
@@ -6773,6 +6790,23 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex(new[] { "ProductAttributeValueID" }, "IX_ProductAttributeValueTranslations_ProductAttributeValueID");
 
                 b.ToTable("ProductAttributeValueTranslations", "dbo");
+            });
+
+        modelBuilder.Entity("Dotnetable.Domain.Entities.ProductBalePublication", b =>
+            {
+                b.Property<int>("ProductID")
+                    .HasColumnType("int");
+
+                b.Property<string>("MessageId")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<DateTime>("PublishedAt")
+                    .HasColumnType("datetime");
+
+                b.HasKey("ProductID");
+
+                b.ToTable("ProductBalePublications", "dbo");
             });
 
         modelBuilder.Entity("Dotnetable.Domain.Entities.ProductCategory", b =>
@@ -10582,6 +10616,52 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Websites", "dbo");
             });
 
+        modelBuilder.Entity("Dotnetable.Domain.Entities.WebsiteBaleAccount", b =>
+            {
+                var websiteBaleAccountID = b.Property<int>("WebsiteBaleAccountID")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(websiteBaleAccountID);
+
+                b.Property<string>("BotToken")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<string>("ChatId")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("nvarchar(80)");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("bit");
+
+                b.Property<string>("LanguageCode")
+                    .HasMaxLength(10)
+                    .HasColumnType("nvarchar(10)");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("nvarchar(80)");
+
+                b.Property<DateTime>("UpdatedAt")
+                    .HasColumnType("datetime");
+
+                b.Property<string>("Username")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<int>("WebsiteID")
+                    .HasColumnType("int");
+
+                b.HasKey("WebsiteBaleAccountID");
+
+                b.HasIndex(new[] { "WebsiteID" }, "IX_WebsiteBaleAccounts_WebsiteID");
+
+                b.ToTable("WebsiteBaleAccounts", "dbo");
+            });
+
         modelBuilder.Entity("Dotnetable.Domain.Entities.WebsiteCaptchaSetting", b =>
             {
                 var websiteCaptchaSettingID = b.Property<int>("WebsiteCaptchaSettingID")
@@ -13959,6 +14039,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Website");
             });
 
+        modelBuilder.Entity("Dotnetable.Domain.Entities.PostBalePublication", b =>
+            {
+                b.HasOne("Dotnetable.Domain.Entities.Post", "Post")
+                    .WithOne("PostBalePublication")
+                    .HasForeignKey("Dotnetable.Domain.Entities.PostBalePublication", "PostID")
+                    .IsRequired()
+                    .HasConstraintName("FK_PostBalePublications_Posts");
+
+                b.Navigation("Post");
+            });
+
         modelBuilder.Entity("Dotnetable.Domain.Entities.PostCategory", b =>
             {
                 b.HasOne("Dotnetable.Domain.Entities.Category", "Category")
@@ -14260,6 +14351,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("FK_ProductAttributeValueTranslations_ProductAttributeValues");
 
                 b.Navigation("ProductAttributeValue");
+            });
+
+        modelBuilder.Entity("Dotnetable.Domain.Entities.ProductBalePublication", b =>
+            {
+                b.HasOne("Dotnetable.Domain.Entities.Product", "Product")
+                    .WithOne("ProductBalePublication")
+                    .HasForeignKey("Dotnetable.Domain.Entities.ProductBalePublication", "ProductID")
+                    .IsRequired()
+                    .HasConstraintName("FK_ProductBalePublications_Products");
+
+                b.Navigation("Product");
             });
 
         modelBuilder.Entity("Dotnetable.Domain.Entities.ProductCategory", b =>
@@ -15830,6 +15932,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("TaxCountry");
             });
 
+        modelBuilder.Entity("Dotnetable.Domain.Entities.WebsiteBaleAccount", b =>
+            {
+                b.HasOne("Dotnetable.Domain.Entities.Website", "Website")
+                    .WithMany("WebsiteBaleAccounts")
+                    .HasForeignKey("WebsiteID")
+                    .IsRequired()
+                    .HasConstraintName("FK_WebsiteBaleAccounts_Websites");
+
+                b.Navigation("Website");
+            });
+
         modelBuilder.Entity("Dotnetable.Domain.Entities.WebsiteCaptchaSetting", b =>
             {
                 b.HasOne("Dotnetable.Domain.Entities.Website", "Website")
@@ -16708,6 +16821,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Navigation("MenuItems");
 
+                b.Navigation("PostBalePublication");
+
                 b.Navigation("PostCategories");
 
                 b.Navigation("PostImages");
@@ -16749,6 +16864,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("OrderDigitalAssets");
 
                 b.Navigation("ProductAttributeValues");
+
+                b.Navigation("ProductBalePublication");
 
                 b.Navigation("ProductCategoryMaps");
 
@@ -17146,6 +17263,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("VendorWebsites");
 
                 b.Navigation("Warranties");
+
+                b.Navigation("WebsiteBaleAccounts");
 
                 b.Navigation("WebsiteCaptchaSetting");
 

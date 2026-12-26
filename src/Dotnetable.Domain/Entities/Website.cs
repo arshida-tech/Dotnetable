@@ -360,6 +360,8 @@ public partial class Website
 
     public virtual ICollection<WebsiteTelegramAccount> WebsiteTelegramAccounts { get; set; } = new List<WebsiteTelegramAccount>();
 
+    public virtual ICollection<WebsiteBaleAccount> WebsiteBaleAccounts { get; set; } = new List<WebsiteBaleAccount>();
+
     public virtual ICollection<WebsiteXAccount> WebsiteXAccounts { get; set; } = new List<WebsiteXAccount>();
 
     public virtual ICollection<WebsiteIP> WebsiteIPs { get; set; } = new List<WebsiteIP>();

@@ -65,6 +65,17 @@ public partial class AppDbContext
                 .HasConstraintName("FK_PostTelegramPublications_Posts");
         });
 
+        modelBuilder.Entity<PostBalePublication>(entity =>
+        {
+            entity.HasKey(e => e.PostID);
+            entity.Property(e => e.MessageId).HasMaxLength(40);
+            entity.Property(e => e.PublishedAt).HasColumnType("datetime");
+            entity.HasOne(d => d.Post).WithOne(p => p.PostBalePublication)
+                .HasForeignKey<PostBalePublication>(d => d.PostID)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_PostBalePublications_Posts");
+        });
+
         modelBuilder.Entity<PostXPublication>(entity =>
         {
             entity.HasKey(e => e.PostID);
@@ -92,6 +103,20 @@ public partial class AppDbContext
                 .HasConstraintName("FK_WebsiteTelegramAccounts_Websites");
         });
 
+        modelBuilder.Entity<WebsiteBaleAccount>(entity =>
+        {
+            entity.HasIndex(e => e.WebsiteID, "IX_WebsiteBaleAccounts_WebsiteID");
+            entity.Property(e => e.Title).HasMaxLength(80);
+            entity.Property(e => e.LanguageCode).HasMaxLength(10);
+            entity.Property(e => e.ChatId).HasMaxLength(80);
+            entity.Property(e => e.Username).HasMaxLength(100);
+            entity.Property(e => e.UpdatedAt).HasColumnType("datetime");
+            entity.HasOne(d => d.Website).WithMany(p => p.WebsiteBaleAccounts)
+                .HasForeignKey(d => d.WebsiteID)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_WebsiteBaleAccounts_Websites");
+        });
+
         modelBuilder.Entity<ProductInstagramPublication>(entity =>
         {
             entity.HasKey(e => e.ProductID);
@@ -115,6 +140,17 @@ public partial class AppDbContext
                 .HasForeignKey<ProductTelegramPublication>(d => d.ProductID)
                 .OnDelete(DeleteBehavior.ClientSetNull)
                 .HasConstraintName("FK_ProductTelegramPublications_Products");
+        });
+
+        modelBuilder.Entity<ProductBalePublication>(entity =>
+        {
+            entity.HasKey(e => e.ProductID);
+            entity.Property(e => e.MessageId).HasMaxLength(40);
+            entity.Property(e => e.PublishedAt).HasColumnType("datetime");
+            entity.HasOne(d => d.Product).WithOne(p => p.ProductBalePublication)
+                .HasForeignKey<ProductBalePublication>(d => d.ProductID)
+                .OnDelete(DeleteBehavior.ClientSetNull)
+                .HasConstraintName("FK_ProductBalePublications_Products");
         });
 
         modelBuilder.Entity<ProductXPublication>(entity =>

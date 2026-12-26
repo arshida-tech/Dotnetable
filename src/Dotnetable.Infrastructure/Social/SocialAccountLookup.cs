@@ -29,6 +29,17 @@ internal static class SocialAccountLookup
             "That Telegram channel was not found.",
             ct);
 
+    public static Task<WebsiteBaleAccount> BaleAsync(
+        AppDbContext context, int websiteId, int? accountId, CancellationToken ct) =>
+        OneAsync(
+            context.WebsiteBaleAccounts.AsNoTracking().Where(a => a.WebsiteID == websiteId && a.IsActive),
+            accountId,
+            a => a.WebsiteBaleAccountID,
+            "Connect a Bale bot on this page first.",
+            "Choose which Bale channel to send to.",
+            "That Bale channel was not found.",
+            ct);
+
     public static Task<WebsiteXAccount> XAsync(
         AppDbContext context, int websiteId, int? accountId, CancellationToken ct) =>
         OneAsync(

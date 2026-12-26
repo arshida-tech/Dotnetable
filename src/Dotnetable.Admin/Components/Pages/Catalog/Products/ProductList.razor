@@ -5,6 +5,7 @@
 @inject ISocialPublishService SocialPublish
 @inject IInstagramAccountService InstagramAccounts
 @inject ITelegramAccountService TelegramAccounts
+@inject IBaleAccountService BaleAccounts
 @inject IXAccountService XAccounts
 @inject IBrandService BrandService
 @inject IProductCategoryService CategoryService
@@ -127,7 +128,7 @@
                     <td @onclick:stopPropagation="true">
                         @if (_canEdit)
                         {
-                            <MudTooltip Text="@L["products.social_send", "Send to Instagram, Telegram, or X"]">
+                            <MudTooltip Text="@L["products.social_send", "Send to Instagram, Telegram, Bale, or X"]">
                                 <MudIconButton Icon="@Icons.Material.Filled.Share" Size="Size.Small" Color="Color.Secondary" OnClick="@(() => PublishAsync(p))" />
                             </MudTooltip>
                         }
@@ -141,6 +142,12 @@
                         {
                             <MudTooltip Text="@L["products.tg_sent_mark", "Sent to Telegram"]">
                                 <MudIcon Icon="@Icons.Custom.Brands.Telegram" Size="Size.Small" Color="Color.Success" />
+                            </MudTooltip>
+                        }
+                        @if (Sent(p.ProductID).Bale)
+                        {
+                            <MudTooltip Text="@L["products.bale_sent_mark", "Sent to Bale"]">
+                                <MudIcon Icon="@Icons.Material.Filled.Send" Size="Size.Small" Color="Color.Success" />
                             </MudTooltip>
                         }
                         @if (Sent(p.ProductID).X)
@@ -185,6 +192,7 @@
     private bool _isUsdSite = true;
     private bool _igConnected;
     private bool _tgConnected;
+    private bool _baleConnected;
     private bool _xConnected;
     private Dictionary<int, SocialSentFlags> _sent = new();
 
@@ -261,6 +269,7 @@
         {
             _igConnected = (await InstagramAccounts.GetAsync(_websiteId)).Connected;
             _tgConnected = (await TelegramAccounts.GetAsync(_websiteId)).Connected;
+            _baleConnected = (await BaleAccounts.GetAsync(_websiteId)).Connected;
             _xConnected = (await XAccounts.GetAsync(_websiteId)).Connected;
         }
 
@@ -272,14 +281,14 @@
 
     private async Task PublishAsync(ProductListItemDto product)
     {
-        if (!_igConnected && !_tgConnected && !_xConnected)
+        if (!_igConnected && !_tgConnected && !_baleConnected && !_xConnected)
         {
             await SocialAccountPrompt.OfferSetupAsync(DialogService, L, Nav);
             return;
         }
 
         var parameters = new DialogParameters { [nameof(InstagramPublishDialog.ProductId)] = product.ProductID };
-        var dialog = await DialogService.ShowAsync<InstagramPublishDialog>(L["products.social_send", "Send to Instagram, Telegram, or X"], parameters,
+        var dialog = await DialogService.ShowAsync<InstagramPublishDialog>(L["products.social_send", "Send to Instagram, Telegram, Bale, or X"], parameters,
             new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = false });
         var result = await dialog.Result;
         if (result is { Canceled: false, Data: SocialPublishResult sent })
@@ -289,6 +298,7 @@
             {
                 Instagram = previous.Instagram || sent.Instagram,
                 Telegram = previous.Telegram || sent.Telegram,
+                Bale = previous.Bale || sent.Bale,
                 X = previous.X || sent.X,
             };
         }

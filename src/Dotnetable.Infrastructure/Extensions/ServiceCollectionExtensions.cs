@@ -302,6 +302,9 @@ public static class ServiceCollectionExtensions
         services.AddHttpClient<ITelegramBot, TelegramBotClient>(SocialHttp.ConfigureClient)
             .ConfigurePrimaryHttpMessageHandler(SocialHttp.CreateHandler)
             .AddHttpMessageHandler<SocialProxyHandler>();
+        services.AddHttpClient<IBaleBot, BaleBotClient>(SocialHttp.ConfigureClient)
+            .ConfigurePrimaryHttpMessageHandler(SocialHttp.CreateHandler)
+            .AddHttpMessageHandler<SocialProxyHandler>();
         services.AddHttpClient<IXApi, XApiClient>(SocialHttp.ConfigureClient)
             .ConfigurePrimaryHttpMessageHandler(SocialHttp.CreateHandler)
             .AddHttpMessageHandler<SocialProxyHandler>();
@@ -309,8 +312,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISocialLinkSettings, SocialLinkSettingsService>();
         services.AddScoped<IShortLinkService, ShortLinkService>();
         services.AddScoped<ITelegramAccountService, TelegramAccountService>();
+        services.AddScoped<IBaleAccountService, BaleAccountService>();
         services.AddScoped<IXAccountService, XAccountService>();
         services.AddScoped<TelegramPublishService>();
+        services.AddScoped<BalePublishService>();
         services.AddScoped<XPublishService>();
         services.AddScoped<ISocialPublishService, SocialPublishService>();
 

@@ -76,6 +76,9 @@
     <Build Include="PostLocations.sql" />
     <Build Include="WebsiteInstagramAccounts.sql" />
     <Build Include="WebsiteTelegramAccounts.sql" />
+    <Build Include="WebsiteBaleAccounts.sql" />
+    <Build Include="PostBalePublications.sql" />
+    <Build Include="ProductBalePublications.sql" />
     <Build Include="WebsiteXAccounts.sql" />
     <Build Include="PostTranslations.sql" />
     <Build Include="PostTags.sql" />
