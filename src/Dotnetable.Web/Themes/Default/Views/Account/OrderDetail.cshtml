@@ -102,6 +102,10 @@
                     <tr>
                         <td>
                             @item.TitleSnapshot
+                            @if (!string.IsNullOrWhiteSpace(item.LineDescription))
+                            {
+                                <div style="white-space:pre-wrap">@item.LineDescription</div>
+                            }
                             @if (item.Vendor is not null)
                             {
                                 <div class="small text-muted">Sold by @item.Vendor.Name</div>
@@ -111,7 +115,7 @@
                                 <div class="small text-muted">Variant #@vid · SKU @item.SkuSnapshot</div>
                             }
                         </td>
-                        <td>@item.Quantity</td>
+                        <td>@item.RemainingQuantity @if (item.CreditedQuantity > 0) { <small>(@item.CreditedQuantity removed)</small> }</td>
                         <td>@item.TotalPrice.ToString("0.##")</td>
                     </tr>
                 }
@@ -139,6 +143,31 @@
             </div>
         }
 
+        @if (Model.ParentOrderID is int parent)
+        {
+            <a asp-action="OrderDetail" asp-route-id="@parent">Original order #@parent</a>
+        }
+        @if (Model.WalletCredits > 0 || Model.Supplements.Count > 0)
+        {
+            <div class="card card-body mt-3">
+                @if (Model.WalletCredits > 0)
+                {
+                    <p>Credited to wallet −@Model.WalletCredits.ToString("0.####") @Model.CurrencyCode</p>
+                }
+                @foreach (var child in Model.Supplements)
+                {
+                    <p>
+                        <a asp-action="OrderDetail" asp-route-id="@child.OrderID">Supplement @child.OrderNumber</a>
+                        · @OrderStatusLabel((OrderStatus)child.Status) · +@child.Amount.ToString("0.####") @Model.CurrencyCode
+                        @if (child.Status == (byte)OrderStatus.PendingPayment)
+                        {
+                            <a class="btn btn-primary btn-sm" asp-controller="Checkout" asp-action="Payment" asp-route-orderId="@child.OrderID">Pay @child.Amount.ToString("0.####") @Model.CurrencyCode</a>
+                        }
+                    </p>
+                }
+                <strong>Combined total @Model.CombinedTotal.ToString("0.####") @Model.CurrencyCode</strong>
+            </div>
+        }
         @if (Model.Status == (byte)OrderStatus.PendingPayment)
         {
             <a asp-controller="Checkout" asp-action="Payment" asp-route-orderId="@Model.OrderID" class="btn btn-primary mt-3">Complete payment</a>

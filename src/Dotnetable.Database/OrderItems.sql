@@ -1,4 +1,6 @@
-﻿CREATE TABLE [dbo].[OrderItems] (
+CREATE TABLE [dbo].[OrderItems] (
+    [CreditedQuantity] INT NOT NULL DEFAULT (0),
+    [CreditedAmount] DECIMAL (18, 4) NOT NULL DEFAULT (0),
     [OrderItemID]      INT             IDENTITY (1, 1) NOT NULL,
     [OrderID]          INT             NOT NULL,
     [WebsiteID]        INT             NOT NULL,

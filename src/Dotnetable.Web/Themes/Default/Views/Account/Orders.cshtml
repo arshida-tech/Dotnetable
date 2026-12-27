@@ -22,7 +22,12 @@
                     @foreach (var o in Model.Items)
                     {
                         <tr>
-                            <td>@o.OrderNumber</td>
+                            <td>@o.OrderNumber
+                                @if (o.ParentOrderID is int parent)
+                                {
+                                    <a asp-action="OrderDetail" asp-route-id="@parent">Supplement to #@parent</a>
+                                }
+                            </td>
                             <td>@o.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")</td>
                             <td>@((Dotnetable.Application.Interfaces.OrderStatus)o.Status)</td>
                             <td>@o.GrandTotal.ToString("0.##") @o.CurrencyCode</td>

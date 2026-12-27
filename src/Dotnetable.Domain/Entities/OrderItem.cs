@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Dotnetable.Domain.Entities;
@@ -31,6 +31,9 @@ public partial class OrderItem
     public string SkuSnapshot { get; set; } = null!;
 
     public int Quantity { get; set; }
+    public int CreditedQuantity { get; set; }
+    public decimal CreditedAmount { get; set; }
+    public int RemainingQuantity => Quantity - CreditedQuantity;
 
     /// <summary>Unit price charged to the customer (order currency).</summary>
     public decimal UnitPrice { get; set; }

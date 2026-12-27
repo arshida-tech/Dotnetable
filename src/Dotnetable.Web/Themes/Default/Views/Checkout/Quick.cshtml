@@ -1,0 +1,90 @@
+@using Dotnetable.Application.Interfaces
+@using Dotnetable.Web.Services
+@model QuickPaymentPage
+@inject ApiClient Client
+@{
+    Layout = null;
+    var invoice = Model.Invoice;
+    var lang = Context.Request.Cookies["lang"];
+    var site = await Client.GetSiteInfoAsync(lang);
+    var languages = await Client.GetActiveLanguagesAsync();
+    var fa = (lang ?? languages.FirstOrDefault(l => l.IsDefault)?.Code ?? "fa").StartsWith("fa");
+    ViewBag.Persian = fa;
+    string T(string en, string faText) => fa ? faText : en;
+}
+<!doctype html>
+<html lang="@(fa ? "fa" : "en")" dir="@(fa ? "rtl" : "ltr")">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@site?.BrandName · @T("Invoice", "فاکتور") @invoice.Number</title>
+    <style>
+        *{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#182f42;font:16px/1.8 Tahoma,Arial,sans-serif}
+        main{max-width:580px;margin:4vh auto;padding:16px;overflow-wrap:anywhere}section{border:1px solid #dfe6ea;border-radius:18px;background:white;padding:24px;margin-bottom:16px}
+        header,.total{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+        header{margin:0 4px 16px}h1{font-size:1.35rem;margin:0}p{white-space:pre-wrap;color:#496174}
+        .total{margin-top:20px;padding-top:16px;border-top:1px dashed #bbcad3}.total strong{font-size:1.4rem}
+        button,input{font:inherit;max-width:100%}button{background:#086751;color:white;cursor:pointer;border:none;border-radius:10px;width:100%;padding:11px;margin-top:8px}
+        fieldset{margin:0 0 16px;padding:0;border:0;min-width:0}legend{font-weight:bold}fieldset label{display:block;cursor:pointer;border:1px solid #ccdae3;border-radius:12px;margin:10px 0;padding:12px}
+        label:has(input:checked){background:#effaf6;border-color:#086751}bdi{user-select:all;font:1rem monospace}input[type=file]{display:block;margin:10px 0}
+        .notice{background:#e2f5ec}.warning{background:#fff3dd}
+    </style>
+</head>
+<body>
+<main>
+    <header><strong>@site?.BrandName</strong><small>@T("Invoice", "فاکتور") <bdi>@invoice.Number</bdi></small></header>
+    <section>
+        <h1 dir="auto">@invoice.Title</h1>
+        @if (!string.IsNullOrWhiteSpace(invoice.Details)) { <p dir="auto">@invoice.Details</p> }
+        <div class="total"><span>@T("Total", "مبلغ فاکتور")</span><strong dir="ltr">@invoice.Amount.ToString("#,##0.####") @invoice.Currency</strong></div>
+    </section>
+    @if (invoice.Status is OrderStatus.Cancelled or OrderStatus.Refunded)
+    {
+        <section>@T("This invoice is closed.", "این فاکتور بسته شده است.")</section>
+    }
+    else if (invoice.Status != OrderStatus.PendingPayment)
+    {
+        <section class="notice">@T("Payment confirmed.", "پرداخت این فاکتور تأیید شده است.")</section>
+    }
+    else if (invoice.Reviewing)
+    {
+        <section class="notice">@T("Receipt received. Awaiting store approval. Do not pay again.", "رسید دریافت شد و در انتظار تأیید فروشگاه است. دوباره پرداخت نکنید.")</section>
+    }
+    else if (invoice.GatewayPending)
+    {
+        <section class="notice">
+            @T("Waiting for the gateway. If you left the gateway, check again in 15 minutes.", "در انتظار پاسخ درگاه. اگر از درگاه خارج شدید، ۱۵ دقیقه بعد وضعیت را دوباره بررسی کنید.")
+            <a asp-action="Quick" asp-route-key="@ViewBag.Key">@T("Refresh", "بررسی وضعیت")</a>
+        </section>
+    }
+    else
+    {
+        @if (TempData["PaymentError"] is string error) { <section class="warning" dir="auto">@error</section> }
+        @if (invoice.Rejected) { <section class="warning">@T("Receipt rejected. Contact the store or upload a corrected receipt.", "رسید رد شد. با فروشگاه تماس بگیرید یا رسید صحیح را بفرستید.")</section> }
+        @if (Model.Gateways.Count > 0)
+        {
+            <section>
+                <form method="post" asp-action="QuickOnline" asp-route-key="@ViewBag.Key">
+                    @foreach (var g in Model.Gateways)
+                    {
+                        <button name="gatewayId" value="@g.PaymentGatewayID">@T("Pay online", "پرداخت آنلاین") · @g.Name</button>
+                    }
+                </form>
+            </section>
+        }
+        @if (Model.Accounts.Count > 0)
+        {
+            <section>
+                <form method="post" asp-action="QuickReceipt" asp-route-key="@ViewBag.Key" enctype="multipart/form-data">
+                    @await Html.PartialAsync("_Transfer", Model.Accounts)
+                </form>
+            </section>
+        }
+        @if (Model.Accounts.Count == 0 && Model.Gateways.Count == 0)
+        {
+            <section class="warning">@T("No payment method available. Contact the store.", "روش پرداخت فعالی وجود ندارد. با فروشگاه تماس بگیرید.")</section>
+        }
+    }
+</main>
+</body>
+</html>

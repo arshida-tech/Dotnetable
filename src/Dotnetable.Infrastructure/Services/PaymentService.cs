@@ -4,6 +4,7 @@ using Dotnetable.Domain.Entities;
 using Dotnetable.Domain.Enums;
 using Dotnetable.Infrastructure.Data;
 using Dotnetable.Infrastructure.Extensions;
+using Dotnetable.Infrastructure.Payments;
 using Microsoft.EntityFrameworkCore;
 
 namespace Dotnetable.Infrastructure.Services;
@@ -37,54 +38,61 @@ public class PaymentService : IPaymentService
 
     public async Task<(bool Success, string? Error, Payment? Payment)> PayWithWalletAsync(int websiteId, int clientId, int orderId, CancellationToken ct = default)
     {
-        await using var _context = await _contextFactory.CreateDbContextAsync(ct);
-
-        var order = await _context.Orders.FirstOrDefaultAsync(o => o.OrderID == orderId && o.WebsiteClientID == clientId, ct);
-        if (order is null) return (false, "Order not found.", null);
-        if (order.Status != (byte)OrderStatus.PendingPayment) return (false, "Order is not awaiting payment.", null);
-
-        ClientWalletTransaction walletTx;
-        try
+        var result = await PaymentAttempt.RunAsync<(bool Success, string? Error, Payment? Payment)>(_contextFactory, async _context =>
         {
-            // Debit the wallet that matches the order currency (separate ledger per currency).
-            walletTx = await _wallet.ApplyAsync(
-                websiteId, clientId, (byte)ClientWalletTransactionType.PurchaseUse, -order.GrandTotal,
-                (byte)ClientWalletSourceType.Payment, orderId, $"Order {order.OrderNumber}", null,
-                order.CurrencyCode, ct);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return (false, ex.Message, null);
-        }
+            var order = await _context.Orders.FirstOrDefaultAsync(o => o.OrderID == orderId
+                && o.WebsiteID == websiteId && o.WebsiteClientID == clientId, ct);
+            if (order is null) return (false, "Order not found.", null);
+            if (order.Status != (byte)OrderStatus.PendingPayment || order.GrandTotal <= 0 ||
+                await PaymentAttempt.IsBusyAsync(_context, orderId, ct))
+                return (false, "Order is already paid or has a payment in progress.", null);
 
-        var payment = new Payment
-        {
-            WebsiteID = websiteId,
-            OrderID = orderId,
-            WebsiteClientID = clientId,
-            Method = (byte)PaymentMethod.Wallet,
-            ClientWalletTransactionID = walletTx.ClientWalletTransactionID,
-            Amount = order.GrandTotal,
-            CurrencyCode = order.CurrencyCode,
-            ExchangeRateToUsd = order.ExchangeRateToUsd,
-            AmountUsd = order.GrandTotalUsd,
-            Status = (byte)PaymentStatus.Paid,
-            PaidAt = DateTime.UtcNow,
-            CreatedAt = DateTime.UtcNow,
-        };
-        _context.Payments.Add(payment);
-        await _context.SaveChangesAsync(ct);
+            ClientWalletTransaction walletTx;
+            try
+            {
+                // Debit the wallet that matches the order currency (separate ledger per currency).
+                walletTx = await _wallet.ApplyAsync(
+                    websiteId, clientId, (byte)ClientWalletTransactionType.PurchaseUse, -order.GrandTotal,
+                    (byte)ClientWalletSourceType.Payment, orderId, $"Order {order.OrderNumber}", null,
+                    order.CurrencyCode, ct);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return (false, ex.Message, null);
+            }
 
-        await _orders.TransitionStatusAsync(orderId, OrderStatus.Paid, null, "Paid with wallet balance.", ct);
-        try { await _ledger.PostOrderPaidBreakdownAsync(orderId, payment.PaymentID, null, ct); }
-        catch { /* ledger must not block payment */ }
+            var payment = new Payment
+            {
+                WebsiteID = websiteId,
+                OrderID = orderId,
+                WebsiteClientID = clientId,
+                Method = (byte)PaymentMethod.Wallet,
+                ClientWalletTransactionID = walletTx.ClientWalletTransactionID,
+                Amount = order.GrandTotal,
+                CurrencyCode = order.CurrencyCode,
+                ExchangeRateToUsd = order.ExchangeRateToUsd,
+                AmountUsd = order.GrandTotalUsd,
+                Status = (byte)PaymentStatus.Paid,
+                PaidAt = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow,
+            };
+            _context.Payments.Add(payment);
+            await _context.SaveChangesAsync(ct);
+
+            if (!await _orders.TransitionStatusAsync(orderId, OrderStatus.Paid, null, "Paid with wallet balance.", ct))
+                return (false, "Order could not be marked paid.", null);
+            await _ledger.PostOrderPaidBreakdownAsync(orderId, payment.PaymentID, null, ct);
+            return (true, null, payment);
+        }, r => r.Success, ct);
+        if (!result.Success) return result;
+        var payment = result.Payment!;
 
         await _notifications.NotifySiteAdminsAsync(
             websiteId,
             AdminNotificationType.PaymentReceived,
             "Payment received",
-            $"Order #{order.OrderNumber} paid with wallet — {order.GrandTotal:0.##} {order.CurrencyCode}.",
-            $"/orders/{order.OrderID}",
+            $"Order #{orderId} paid with wallet — {payment.Amount:0.##} {payment.CurrencyCode}.",
+            $"/orders/{orderId}",
             payment.PaymentID,
             ct);
 
@@ -94,35 +102,54 @@ public class PaymentService : IPaymentService
     public async Task<(bool Success, string? Error, Payment? Payment)> SubmitBankReceiptAsync(
         int websiteId, int clientId, int orderId, int bankAccountId, int receiptFileId, CancellationToken ct = default)
     {
-        await using var _context = await _contextFactory.CreateDbContextAsync(ct);
-
-        var order = await _context.Orders.FirstOrDefaultAsync(o => o.OrderID == orderId && o.WebsiteClientID == clientId, ct);
-        if (order is null) return (false, "Order not found.", null);
-        if (order.Status != (byte)OrderStatus.PendingPayment) return (false, "Order is not awaiting payment.", null);
-
-        var payment = new Payment
+        var result = await PaymentAttempt.RunAsync<(bool Success, string? Error, Payment? Payment)>(_contextFactory, async _context =>
         {
-            WebsiteID = websiteId,
-            OrderID = orderId,
-            WebsiteClientID = clientId,
-            Method = (byte)PaymentMethod.BankTransfer,
-            BankAccountID = bankAccountId,
-            ReceiptFileID = receiptFileId,
-            Amount = order.GrandTotal,
-            CurrencyCode = order.CurrencyCode,
-            ExchangeRateToUsd = order.ExchangeRateToUsd,
-            AmountUsd = order.GrandTotalUsd,
-            Status = (byte)PaymentStatus.Pending,
-            CreatedAt = DateTime.UtcNow,
-        };
-        _context.Payments.Add(payment);
-        await _context.SaveChangesAsync(ct);
+            var order = await _context.Orders.FirstOrDefaultAsync(o => o.OrderID == orderId
+                && o.WebsiteID == websiteId && o.WebsiteClientID == clientId, ct);
+            if (order is null) return (false, "Order not found.", null);
+            if (order.Status != (byte)OrderStatus.PendingPayment || order.GrandTotal <= 0 ||
+                await PaymentAttempt.IsBusyAsync(_context, orderId, ct))
+                return (false, "Order is already paid or has a payment in progress.", null);
+
+            if (!await _context.BankAccounts.AnyAsync(a => a.BankAccountID == bankAccountId
+                && a.WebsiteID == websiteId && a.IsActive && a.IsForOfflinePayment
+                && (a.IBAN != null && a.IBAN != "" || a.AccountNumber != null && a.AccountNumber != "" ||
+                    a.CardNumber != null && a.CardNumber != ""), ct))
+                return (false, "Choose an active transfer destination for this store.", null);
+            var receiptTitle = $"Payment receipt #{clientId}";
+            if (!await _context.FileRecords.AnyAsync(f => f.FileRecordID == receiptFileId && f.WebsiteID == websiteId
+                && !f.IsDeleted && f.Title == receiptTitle && f.FileCategory == (byte)FileCategory.Image, ct)
+                || await _context.Payments.AnyAsync(p => p.ReceiptFileID == receiptFileId, ct))
+                return (false, "Upload a new receipt image for this customer.", null);
+
+            var payment = new Payment
+            {
+                WebsiteID = websiteId,
+                OrderID = orderId,
+                WebsiteClientID = clientId,
+                Method = (byte)PaymentMethod.BankTransfer,
+                BankAccountID = bankAccountId,
+                ReceiptFileID = receiptFileId,
+                Amount = order.GrandTotal,
+                CurrencyCode = order.CurrencyCode,
+                ExchangeRateToUsd = order.ExchangeRateToUsd,
+                AmountUsd = order.GrandTotalUsd,
+                Status = (byte)PaymentStatus.Pending,
+                CreatedAt = DateTime.UtcNow,
+            };
+            _context.Payments.Add(payment);
+            await _context.SaveChangesAsync(ct);
+
+            return (true, null, payment);
+        }, r => r.Success, ct);
+        if (!result.Success) return result;
+        var payment = result.Payment!;
 
         await _notifications.NotifySiteAdminsAsync(
             websiteId,
             AdminNotificationType.BankReceipt,
             "Bank receipt submitted",
-            $"Order #{order.OrderNumber} needs bank transfer verification — {order.GrandTotal:0.##} {order.CurrencyCode}.",
+            $"Order #{orderId} needs bank transfer verification — {payment.Amount:0.##} {payment.CurrencyCode}.",
             "/payments",
             payment.PaymentID,
             ct);
@@ -150,6 +177,10 @@ public class PaymentService : IPaymentService
 
         if (order.Payments.Any(p => p.Status == (byte)PaymentStatus.Paid))
             return (false, "Order already has a paid payment recorded.", null);
+        if (await PaymentAttempt.IsBusyAsync(_context, orderId, ct))
+            return (false, "Review the existing payment first.", null);
+        if (order.PaymentLinkKey != null && amountLocal is > 0 && amountLocal != order.GrandTotal)
+            return (false, "The amount must match the payment link.", null);
 
         if (method == PaymentMethod.BankTransfer && bankAccountId is int baId)
         {
@@ -172,6 +203,8 @@ public class PaymentService : IPaymentService
         }
 
         var amount = amountLocal is > 0 ? amountLocal.Value : order.GrandTotal;
+        if (method == PaymentMethod.BankTransfer && amount != order.GrandTotal)
+            return (false, "The transfer must match the order total.", null);
         if (amount <= 0) return (false, "Amount must be greater than zero.", null);
 
         var rate = order.ExchangeRateToUsd <= 0 ? 1m : order.ExchangeRateToUsd;
@@ -347,41 +380,49 @@ public class PaymentService : IPaymentService
 
     public async Task<bool> VerifyAsync(int paymentId, int memberId, bool approve, string? note, CancellationToken ct = default)
     {
-        await using var _context = await _contextFactory.CreateDbContextAsync(ct);
-
-        var payment = await _context.Payments.FirstOrDefaultAsync(p => p.PaymentID == paymentId, ct);
-        if (payment is null || payment.Status != (byte)PaymentStatus.Pending) return false;
-
-        payment.Status = (byte)(approve ? PaymentStatus.Paid : PaymentStatus.Rejected);
-        payment.VerifiedByMemberID = memberId;
-        if (approve) payment.PaidAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync(ct);
-
-        if (approve && payment.OrderID is int orderId)
+        return await PaymentAttempt.RunAsync<bool>(_contextFactory, async _context =>
         {
-            await _orders.TransitionStatusAsync(orderId, OrderStatus.Paid, memberId, note ?? "Bank transfer verified.", ct);
-            try { await _ledger.PostOrderPaidBreakdownAsync(orderId, payment.PaymentID, memberId, ct); }
-            catch { /* ignore */ }
-        }
-        else if (approve && payment.OrderID is null && payment.ClientWalletTransactionID is null)
-        {
-            try
-            {
-                var tx = await _wallet.ApplyAsync(
-                    payment.WebsiteID, payment.WebsiteClientID,
-                    (byte)ClientWalletTransactionType.AdminDeposit, payment.Amount,
-                    (byte)ClientWalletSourceType.Payment, payment.PaymentID,
-                    note ?? payment.GatewayRefNumber, memberId, payment.CurrencyCode, ct);
-                payment.ClientWalletTransactionID = tx.ClientWalletTransactionID;
-                await _context.SaveChangesAsync(ct);
-            }
-            catch (InvalidOperationException)
-            {
+            var payment = await _context.Payments.Include(p => p.Order).FirstOrDefaultAsync(p => p.PaymentID == paymentId, ct);
+            if (memberId <= 0 || payment is null || payment.Status != (byte)PaymentStatus.Pending
+                || payment.Method != (byte)PaymentMethod.BankTransfer) return false;
+            if (approve && payment.OrderID != null &&
+                (payment.Order == null || payment.Order.Status != (byte)OrderStatus.PendingPayment
+                    || payment.WebsiteID != payment.Order.WebsiteID || payment.WebsiteClientID != payment.Order.WebsiteClientID
+                    || payment.CurrencyCode != payment.Order.CurrencyCode || payment.Amount != payment.Order.GrandTotal
+                    || await _context.Payments.AnyAsync(p => p.OrderID == payment.OrderID && p.Status == (byte)PaymentStatus.Paid, ct)))
                 return false;
-            }
-        }
 
-        return true;
+            payment.Status = (byte)(approve ? PaymentStatus.Paid : PaymentStatus.Rejected);
+            payment.VerifiedByMemberID = memberId;
+            if (approve) payment.PaidAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync(ct);
+
+            if (approve && payment.OrderID is int orderId)
+            {
+                if (!await _orders.TransitionStatusAsync(orderId, OrderStatus.Paid, memberId, note ?? "Bank transfer verified.", ct))
+                    return false;
+                await _ledger.PostOrderPaidBreakdownAsync(orderId, payment.PaymentID, memberId, ct);
+            }
+            else if (approve && payment.OrderID is null && payment.ClientWalletTransactionID is null)
+            {
+                try
+                {
+                    var tx = await _wallet.ApplyAsync(
+                        payment.WebsiteID, payment.WebsiteClientID,
+                        (byte)ClientWalletTransactionType.AdminDeposit, payment.Amount,
+                        (byte)ClientWalletSourceType.Payment, payment.PaymentID,
+                        note ?? payment.GatewayRefNumber, memberId, payment.CurrencyCode, ct);
+                    payment.ClientWalletTransactionID = tx.ClientWalletTransactionID;
+                    await _context.SaveChangesAsync(ct);
+                }
+                catch (InvalidOperationException)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }, ok => ok, ct);
     }
 
     public async Task<Payment?> GetByIdAsync(int paymentId, CancellationToken ct = default)

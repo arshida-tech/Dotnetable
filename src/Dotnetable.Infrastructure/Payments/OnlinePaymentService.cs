@@ -118,8 +118,19 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
             Status = (byte)PaymentStatus.Pending,
             CreatedAt = DateTime.UtcNow,
         };
-        context.Payments.Add(payment);
-        await context.SaveChangesAsync(ct);
+        var reserved = await PaymentAttempt.RunAsync<bool>(_contextFactory, async db =>
+        {
+            if (!await db.Orders.AnyAsync(o => o.OrderID == orderId && o.WebsiteID == websiteId
+                && o.WebsiteClientID == clientId && o.Status == (byte)OrderStatus.PendingPayment
+                && o.GrandTotal == payment.Amount && o.GrandTotal > 0, ct)
+                || await PaymentAttempt.IsBusyAsync(db, orderId, ct)) return false;
+            payment.PaymentID = 0;
+            db.Payments.Add(payment);
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, ok => ok, ct);
+        if (!reserved) return GatewayInitiateResult.Fail("Payment is already in progress or the invoice has closed.");
+        context.Attach(payment);
 
         var effectiveReturnUrl = string.IsNullOrWhiteSpace(gatewayRow.CallbackUrl) ? returnUrl : gatewayRow.CallbackUrl;
 
@@ -254,6 +265,8 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
             await CreditWalletTopUpAsync(context, payment, ct);
             return new GatewayVerifyResult(true, payment.GatewayRefNumber, null, null, null, AlreadyVerified: true);
         }
+        if (payment.Status == (byte)PaymentStatus.Refunded)
+            return GatewayVerifyResult.Fail("Payment has already been refunded.");
 
         if (payment.PaymentGateway is null)
             return GatewayVerifyResult.Fail("The gateway for this payment no longer exists.");
@@ -267,8 +280,7 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
 
         if (!result.Paid)
         {
-            payment.Status = (byte)PaymentStatus.Failed;
-            await context.SaveChangesAsync(ct);
+            await FailPendingAsync(payment.PaymentID, ct);
             return result;
         }
 
@@ -282,33 +294,53 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
                 "The order has not been marked paid.",
                 provider.Key, charged, payment.PaymentID, payment.Amount);
 
-            payment.Status = (byte)PaymentStatus.Failed;
-            await context.SaveChangesAsync(ct);
+            await FailPendingAsync(payment.PaymentID, ct);
             return GatewayVerifyResult.Fail("The amount confirmed by the gateway does not match this order.");
         }
 
-        payment.Status = (byte)PaymentStatus.Paid;
-        payment.GatewayRefNumber = Truncate(result.ReferenceNumber, 100);
-        payment.TrackingCode = Truncate(result.CardMask, 100);
-        payment.PaidAt = DateTime.UtcNow;
-        ApplyGatewayFee(payment, result);
-        await context.SaveChangesAsync(ct);
+        void Capture(Payment row)
+        {
+            row.Status = (byte)PaymentStatus.Paid;
+            row.GatewayRefNumber = Truncate(result.ReferenceNumber, 100);
+            row.TrackingCode = Truncate(result.CardMask, 100);
+            row.PaidAt = DateTime.UtcNow;
+            ApplyGatewayFee(row, result);
+        }
 
         if (payment.OrderID is int orderId)
         {
-            // Runs through the normal transition so stock, settlement and notifications happen exactly
-            // as they do for a wallet or receipt payment. The breakdown then picks up the stored fee.
-            await _orders.TransitionStatusAsync(orderId, OrderStatus.Paid, memberId: null,
-                note: $"Paid online via {provider.DisplayName} (ref {result.ReferenceNumber}).", ct);
-            try { await _ledger.PostOrderPaidBreakdownAsync(orderId, payment.PaymentID, null, ct); }
-            catch (Exception ex) { _logger.LogWarning(ex, "Order ledger failed for payment {PaymentId}", payment.PaymentID); }
+            // The PSP call may outlive another callback or the admin closing the invoice.
+            return await PaymentAttempt.RunAsync<GatewayVerifyResult>(_contextFactory, async db =>
+            {
+                var row = await db.Payments.Include(p => p.Order)
+                    .SingleAsync(p => p.PaymentID == payment.PaymentID && p.WebsiteID == websiteId, ct);
+                if (row.Status == (byte)PaymentStatus.Paid)
+                    return result with { AlreadyVerified = true };
+                if (row.Status == (byte)PaymentStatus.Refunded || row.Order == null
+                    || row.Order.Status != (byte)OrderStatus.PendingPayment
+                    || row.Order.WebsiteID != websiteId || row.Order.WebsiteClientID != row.WebsiteClientID
+                    || row.Order.GrandTotal != row.Amount || row.Order.CurrencyCode != row.CurrencyCode
+                    || await db.Payments.AnyAsync(p => p.OrderID == orderId && p.Status == (byte)PaymentStatus.Paid, ct))
+                {
+                    _logger.LogError("Verified payment {PaymentId} for closed or changed order {OrderId} requires reconciliation. PSP reference {Reference}",
+                        row.PaymentID, orderId, result.ReferenceNumber);
+                    return GatewayVerifyResult.Fail("Payment requires manual review. Contact the store before paying again.");
+                }
+                Capture(row);
+                await db.SaveChangesAsync(ct);
+                if (!await _orders.TransitionStatusAsync(orderId, OrderStatus.Paid, memberId: null,
+                    note: $"Paid online via {provider.DisplayName} (ref {result.ReferenceNumber}).", ct))
+                    return GatewayVerifyResult.Fail("Could not confirm the order. Contact the store.");
+                await _ledger.PostOrderPaidBreakdownAsync(orderId, row.PaymentID, null, ct);
+                return result;
+            }, r => r.Paid, ct);
         }
-        else
-        {
-            try { await _ledger.PostGatewayFeeAsync(payment.PaymentID, ct); }
-            catch (Exception ex) { _logger.LogWarning(ex, "Gateway fee ledger failed for payment {PaymentId}", payment.PaymentID); }
-            await CreditWalletTopUpAsync(context, payment, ct);
-        }
+
+        Capture(payment);
+        await context.SaveChangesAsync(ct);
+        try { await _ledger.PostGatewayFeeAsync(payment.PaymentID, ct); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Gateway fee ledger failed for payment {PaymentId}", payment.PaymentID); }
+        await CreditWalletTopUpAsync(context, payment, ct);
 
         var quizAttempt = await context.QuizAttempts.FirstOrDefaultAsync(a => a.PaymentID == payment.PaymentID, ct);
         if (quizAttempt is not null)
@@ -319,6 +351,16 @@ public sealed class OnlinePaymentService : IOnlinePaymentService
 
         return result;
     }
+
+    private Task<bool> FailPendingAsync(int paymentId, CancellationToken ct) =>
+        PaymentAttempt.RunAsync<bool>(_contextFactory, async db =>
+        {
+            var row = await db.Payments.SingleAsync(p => p.PaymentID == paymentId, ct);
+            if (row.Status != (byte)PaymentStatus.Pending) return false;
+            row.Status = (byte)PaymentStatus.Failed;
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, ok => ok, ct);
 
     /// <summary>
     /// Credits a verified online payment that has no order. A quiz fee uses the same shape and is left alone.

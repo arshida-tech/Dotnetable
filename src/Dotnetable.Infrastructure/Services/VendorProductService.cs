@@ -94,6 +94,7 @@ public class VendorProductService : IVendorProductService
 
     private static VendorProductListItemDto MapListItem(VendorProduct vp) => new()
     {
+        WebsiteID = vp.WebsiteID,
         VendorProductID = vp.VendorProductID,
         VendorID = vp.VendorID,
         VendorName = vp.Vendor?.Name ?? string.Empty,

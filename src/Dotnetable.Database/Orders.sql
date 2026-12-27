@@ -1,4 +1,6 @@
-﻿CREATE TABLE [dbo].[Orders] (
+CREATE TABLE [dbo].[Orders] (
+    [ParentOrderID] INT NULL REFERENCES [dbo].[Orders] ([OrderID]),
+    [PaymentLinkKey] UNIQUEIDENTIFIER NULL,
     [OrderID]                INT             IDENTITY (1, 1) NOT NULL,
     [WebsiteID]              INT             NOT NULL,
     [OrderNumber]            NVARCHAR (30)   NOT NULL,
@@ -79,6 +81,14 @@ GO
 
 CREATE NONCLUSTERED INDEX [IX_Orders_WebsiteID]
     ON [dbo].[Orders] ([WebsiteID] ASC);
+GO
+
+CREATE NONCLUSTERED INDEX [IX_Orders_ParentOrderID]
+    ON [dbo].[Orders] ([ParentOrderID] ASC);
+GO
+
+CREATE NONCLUSTERED INDEX [IX_Orders_WebsiteID_PaymentLinkKey]
+    ON [dbo].[Orders] ([WebsiteID], [PaymentLinkKey]);
 GO
 
 CREATE NONCLUSTERED INDEX [IX_Orders_PartnerReference]

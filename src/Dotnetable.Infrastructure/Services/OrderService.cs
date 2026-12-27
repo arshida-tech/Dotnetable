@@ -102,7 +102,7 @@ public class OrderService : IOrderService
         {
             if (item.VendorProduct is { } vp)
             {
-                if (!vp.IsActive || vp.Vendor is null || !vp.Vendor.IsActive)
+                if (vp.WebsiteID != websiteId || vp.ProductVariantID != item.ProductVariantID || !vp.IsActive || vp.Vendor is null || !vp.Vendor.IsActive)
                     return new CheckoutResult(false, $"Vendor listing unavailable for {item.ProductVariant.Product.Title}.", null, null);
 
                 if (vp.Vendor.VendorType == (byte)VendorType.Site)
@@ -392,7 +392,18 @@ public class OrderService : IOrderService
             .AsQueryable();
         if (clientId is int cid)
             query = query.Where(o => o.WebsiteClientID == cid);
-        return await query.FirstOrDefaultAsync(o => o.OrderID == orderId, ct);
+        var order = await query.FirstOrDefaultAsync(o => o.OrderID == orderId, ct);
+        if (order is not null && order.ParentOrderID is null)
+        {
+            var children = await _context.Orders.AsNoTracking().Include(o => o.OrderItems)
+                .Where(o => o.ParentOrderID == orderId && o.WebsiteID == order.WebsiteID
+                    && o.WebsiteClientID == order.WebsiteClientID && o.CurrencyCode == order.CurrencyCode
+                    && o.Status != (byte)OrderStatus.Cancelled && o.Status != (byte)OrderStatus.Refunded)
+                .OrderBy(o => o.OrderID).ToListAsync(ct);
+            order.Supplements = children.Select(o => new SupplementInvoice(o.OrderID, o.OrderNumber,
+                o.Status, o.GrandTotal - o.WalletCredits)).ToList();
+        }
+        return order;
     }
 
     public async Task<PagedResult<Order>> GetPagedAsync(int? websiteId, byte? status, GridQuery query, CancellationToken ct = default)
@@ -981,9 +992,9 @@ public class OrderService : IOrderService
         var _context = _lease.Context;
 
         return await _context.Orders
-            .Where(o => o.WebsiteClientID == clientId && o.Status >= (byte)OrderStatus.Paid)
+            .Where(o => o.WebsiteClientID == clientId && o.Status >= (byte)OrderStatus.Paid && o.Status <= (byte)OrderStatus.Completed)
             .SelectMany(o => o.OrderItems)
-            .AnyAsync(i => i.ProductVariantID != null && i.ProductVariant!.ProductID == productId, ct);
+            .AnyAsync(i => i.CreditedQuantity < i.Quantity && i.ProductVariantID != null && i.ProductVariant!.ProductID == productId, ct);
     }
 
     private sealed record AdminPreparedLine(
@@ -1041,6 +1052,23 @@ public class OrderService : IOrderService
             return new AdminCreateOrderResult(false, "Customer not found on this website.", null, null);
         if (!client.Active)
             return new AdminCreateOrderResult(false, "Customer is inactive.", null, null);
+
+        Order? parent = null;
+        if (request.ParentOrderId is int parentId)
+        {
+            parent = await _context.Orders.AsNoTracking().SingleOrDefaultAsync(o =>
+                o.OrderID == parentId && o.WebsiteID == request.WebsiteId && o.WebsiteClientID == request.WebsiteClientId
+                && o.ParentOrderID == null && o.PaidAt != null && o.Status >= (byte)OrderStatus.Paid
+                && o.Status <= (byte)OrderStatus.Completed, ct);
+            if (parent is null || request.Payment != null || request.Lines.Any(l => l.ProductVariantId is null or <= 0))
+                return new(false, "Invalid supplemental invoice.", null, null);
+            request.WebsiteClientAddressId = parent.WebsiteClientAddressID;
+            request.CurrencyCode = parent.CurrencyCode;
+            request.ReportToTax = parent.ReportToTax;
+            request.SalesChannel = (OrderSalesChannel)parent.SalesChannel;
+            request.ShippingTotal = 0;
+            request.Note = $"Supplement to {parent.OrderNumber}";
+        }
 
         // Resolve address (existing or new).
         WebsiteClientAddress? address = null;
@@ -1115,6 +1143,10 @@ public class OrderService : IOrderService
                         .FirstOrDefaultAsync(ct);
                 }
 
+                if (parent != null && (!variant.Product.IsActive || (vp == null && (line.VendorProductId != null || variant.Product.WebsiteID != request.WebsiteId))
+                    || (vp != null && !vp.IsActive)))
+                    return new(false, "Product is unavailable on this site.", null, null);
+
                 // Listing is optional for admin orders (social sales without warehouse listing).
                 if (vp is not null)
                 {
@@ -1136,7 +1168,14 @@ public class OrderService : IOrderService
                     (catalogLocal, _) = await _currency.ResolveCatalogUnitLocalAsync(
                         request.WebsiteId, variant.ReferencePrice, variant.ReferencePriceUsd, null, null, ct);
                 }
-                if (line.CatalogUnitPrice is >= 0)
+                if (parent != null)
+                {
+                    catalogLocal = (await _currency.ToDisplayFromLocalAsync(request.WebsiteId,
+                        catalogLocal, null, parent.CurrencyCode, null, ct)).Amount;
+                    if (catalogLocal <= 0) return new(false, "Product has no payable price.", null, null);
+                    line.ChargedUnitPrice = catalogLocal;
+                }
+                else if (line.CatalogUnitPrice is >= 0)
                     catalogLocal = line.CatalogUnitPrice.Value;
 
                 var title = string.IsNullOrWhiteSpace(variant.Title)
@@ -1236,6 +1275,10 @@ public class OrderService : IOrderService
             ? subtotalLocal + shippingLocal
             : subtotalLocal + shippingLocal + taxLocal;
         var grandUsd = ToUsd(grandLocal);
+        if (parent != null && resolvedCurrency != parent.CurrencyCode)
+            return new(false, "Original currency is unavailable.", null, null);
+        if (request.Payment is { Method: (byte)PaymentMethod.BankTransfer, Amount: > 0 } bank && bank.Amount != grandLocal)
+            return new(false, "The transfer must match the order total.", null, null);
 
         // Persist ephemeral address if not saved to client yet (before transaction).
         if (address is not null && address.WebsiteClientAddressID == 0 && request.NewAddress is { SaveToClient: false })
@@ -1258,6 +1301,8 @@ public class OrderService : IOrderService
         var order = new Order
         {
             WebsiteID = request.WebsiteId,
+            ParentOrderID = parent?.OrderID,
+            PaymentLinkKey = request.CreatePaymentLink ? Guid.NewGuid() : null,
             OrderNumber = GenerateOrderNumber(request.WebsiteId),
             WebsiteClientID = client.WebsiteClientID,
             Status = (byte)OrderStatus.PendingPayment,
@@ -1272,7 +1317,7 @@ public class OrderService : IOrderService
             GrandTotal = grandLocal,
             GrandTotalUsd = grandUsd,
             WebsiteClientAddressID = address?.WebsiteClientAddressID,
-            AddressSnapshot = addressSnapshot,
+            AddressSnapshot = parent?.AddressSnapshot ?? addressSnapshot,
             ShippingMethodID = shippingMethodId,
             Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
             SalesChannel = (byte)request.SalesChannel,
@@ -1299,6 +1344,7 @@ public class OrderService : IOrderService
                 VendorProductID = p.Vp?.VendorProductID,
                 VendorID = p.Vp?.VendorID,
                 TitleSnapshot = p.Title,
+                LineDescription = Clip(p.Req.Description, 1000),
                 SkuSnapshot = p.Sku,
                 Quantity = p.Req.Quantity,
                 UnitPrice = p.ChargedLocal,

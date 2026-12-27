@@ -1,0 +1,23 @@
+@using Dotnetable.Application.Interfaces
+@model IReadOnlyList<PaymentDestination>
+@{
+    bool fa = ViewBag.Persian == true;
+    string T(string en, string faText) => fa ? faText : en;
+}
+<fieldset class="mb-3">
+    <legend class="h6">@T("Card or bank transfer", "کارت‌به‌کارت یا واریز به حساب")</legend>
+    @foreach (var b in Model)
+    {
+        <label class="d-block border rounded p-3 mb-2">
+            <input type="radio" name="bankAccountId" value="@b.BankAccountID" checked="@(Model.Count == 1)" required />
+            <strong>@b.BankName · @b.Title</strong>
+            @if (!string.IsNullOrWhiteSpace(b.OwnerName)) { <div>@T("Account holder", "به نام") @b.OwnerName</div> }
+            @if (!string.IsNullOrWhiteSpace(b.CardNumber)) { <div>@T("Card", "شماره کارت") <bdi dir="ltr">@b.CardNumber</bdi></div> }
+            @if (!string.IsNullOrWhiteSpace(b.AccountNumber)) { <div>@T("Account", "شماره حساب") <bdi dir="ltr">@b.AccountNumber</bdi></div> }
+            @if (!string.IsNullOrWhiteSpace(b.IBAN)) { <div>@T("IBAN", "شبا") <bdi dir="ltr">@b.IBAN</bdi></div> }
+        </label>
+    }
+</fieldset>
+<label for="receipt">@T("Receipt image · JPEG, PNG or WebP up to 10 MB", "تصویر رسید · JPEG، PNG یا WebP تا ۱۰ مگابایت")</label>
+<input id="receipt" type="file" name="receipt" class="form-control mb-3" accept="image/png,image/jpeg,image/webp" required />
+<button class="btn btn-outline-primary" type="submit">@T("Submit receipt for review", "ارسال رسید برای بررسی")</button>

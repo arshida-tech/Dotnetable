@@ -280,7 +280,7 @@
         foreach (var v in activeVariants)
         {
             var listing = listings
-                .Where(l => l.ProductVariantID == v.ProductVariantID && l.IsActive)
+                .Where(l => l.WebsiteID == WebsiteId && l.ProductVariantID == v.ProductVariantID && l.IsActive)
                 .OrderByDescending(l => l.AvailableQuantity)
                 .FirstOrDefault();
 

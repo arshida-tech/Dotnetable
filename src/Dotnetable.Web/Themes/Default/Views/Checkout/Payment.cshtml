@@ -1,11 +1,11 @@
 @using Dotnetable.Domain.Entities
-@using Dotnetable.Web.Services
+@using Dotnetable.Application.Interfaces
 @model Order
 @{
     ViewData["Title"] = "Payment";
     Layout = "/Themes/Default/Views/Shared/_Layout.cshtml";
     var walletBalance = (decimal)ViewBag.WalletBalance;
-    var bankAccounts = ViewBag.BankAccounts as IReadOnlyList<OfflineBankAccountDto> ?? new List<OfflineBankAccountDto>();
+    var bankAccounts = ViewBag.BankAccounts as IReadOnlyList<PaymentDestination> ?? new List<PaymentDestination>();
 }
 
 @await Html.PartialAsync("_PageHeader", ("Payment", "Checkout"))
@@ -23,13 +23,27 @@
             </div>
         </div>
 
+        @if (Model.Status != (byte)OrderStatus.PendingPayment)
+        {
+            <div class="alert alert-info">This invoice is closed for payment.</div>
+        }
+        else if (Model.Payments.Any(p => p.Status == (byte)PaymentStatus.Pending && p.Method == (byte)PaymentMethod.BankTransfer))
+        {
+            <div class="alert alert-info">Receipt received. Awaiting store approval. Do not pay again.</div>
+        }
+        else
+        {
+        @if (Model.Payments.Any(p => p.Status == (byte)PaymentStatus.Rejected))
+        {
+            <div class="alert alert-warning">Receipt rejected. Please upload a corrected receipt.</div>
+        }
         <div class="card mb-3">
             <div class="card-body">
                 <h6 class="card-title">Pay with wallet balance</h6>
-                <p class="text-muted">Available: @walletBalance.ToString("0.##") USD</p>
+                <p class="text-muted">Available: @walletBalance.ToString("0.##") @Model.CurrencyCode</p>
                 <form asp-controller="Checkout" asp-action="PayWithWallet" method="post">
                     <input type="hidden" name="orderId" value="@Model.OrderID" />
-                    <button type="submit" class="btn btn-primary" @(walletBalance < Model.GrandTotalUsd ? "disabled" : "")>Pay with wallet</button>
+                    <button type="submit" class="btn btn-primary" @(walletBalance < Model.GrandTotal ? "disabled" : "")>Pay with wallet</button>
                 </form>
             </div>
         </div>
@@ -38,21 +52,13 @@
         {
             <div class="card">
                 <div class="card-body">
-                    <h6 class="card-title">Bank transfer</h6>
                     <form asp-controller="Checkout" asp-action="SubmitReceipt" method="post" enctype="multipart/form-data">
                         <input type="hidden" name="orderId" value="@Model.OrderID" />
-                        <select name="bankAccountId" class="form-select mb-2">
-                            @foreach (var b in bankAccounts)
-                            {
-                                <option value="@b.BankAccountID">@b.BankName — @b.Title — @(b.IBAN ?? b.CardNumber)</option>
-                            }
-                        </select>
-                        <label class="form-label">Upload transfer receipt</label>
-                        <input type="file" name="receipt" class="form-control mb-2" accept="image/*" required />
-                        <button type="submit" class="btn btn-outline-primary">Submit receipt for verification</button>
+                        @await Html.PartialAsync("_Transfer", bankAccounts)
                     </form>
                 </div>
             </div>
+        }
         }
     </div>
 </section>

@@ -38,7 +38,7 @@ public class DigitalDeliveryService : IDigitalDeliveryService
         var now = DateTime.UtcNow;
         foreach (var item in order.OrderItems)
         {
-            if (existing.Contains(item.OrderItemID)) continue;
+            if (item.RemainingQuantity == 0 || existing.Contains(item.OrderItemID)) continue;
 
             var product = item.ProductVariant?.Product;
             if (product is null) continue;

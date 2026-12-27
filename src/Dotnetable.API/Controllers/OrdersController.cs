@@ -42,7 +42,30 @@ public class OrdersController : BaseController
     public async Task<IActionResult> GetById(int id, CancellationToken ct = default)
     {
         var order = await _orderService.GetByIdAsync(id, CurrentClientId, ct);
-        return order is null ? NotFound() : Ok(order);
+        if (order == null) return NotFound();
+        // EF fixes up both sides of each navigation. Send a finite customer-facing graph.
+        return Ok(new
+        {
+            order.OrderID, order.OrderNumber, order.ParentOrderID, order.WebsiteID, order.WebsiteClientID,
+            order.Status, order.CurrencyCode, order.CreatedAt, order.PaidAt, order.ReservationExpiresAt,
+            order.SubTotal, order.DiscountTotal, order.ShippingTotal, order.TaxTotal, order.PricesIncludeTax,
+            order.GrandTotal, order.GrandTotalUsd, order.WalletCredits, order.Supplements, order.CombinedTotal,
+            order.AddressSnapshot, order.WebsiteClientAddressID, order.PreparationStatus, order.ShippingStatus,
+            order.ShippingTrackingCode, order.ShippedAt, order.ShippingMethodID,
+            ShippingMethod = order.ShippingMethod == null ? null : new { order.ShippingMethod.Title },
+            order.PartnerKey, order.PartnerKind, order.PartnerReference, order.PartnerPayload,
+            OrderItems = order.OrderItems.Select(i => new
+            {
+                i.OrderItemID, i.OrderID, i.ProductVariantID, i.TitleSnapshot, i.LineDescription, i.SkuSnapshot,
+                i.Quantity, i.UnitPrice, i.TotalPrice, i.DiscountAmount, i.TaxAmount, i.CreditedQuantity,
+                i.CreditedAmount, i.RemainingQuantity, i.VendorID, i.VendorProductID,
+                Vendor = i.Vendor == null ? null : new { i.Vendor.Name }
+            }),
+            Payments = order.Payments.Select(p => new
+            {
+                p.PaymentID, p.Method, p.Amount, p.CurrencyCode, p.Status, p.CreatedAt, p.PaidAt
+            })
+        });
     }
 
     /// <summary>The VAT invoice issued for this customer's order.</summary>

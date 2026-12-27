@@ -108,7 +108,7 @@
                                                Title="@L["attachments.payment", "Payment scans"]" />
                     </td>
                     <td>
-                        @if (p.Status == (byte)PaymentStatus.Pending)
+                        @if (_canRecord && p.Status == (byte)PaymentStatus.Pending)
                         {
                             <MudStack Row="true" Spacing="1">
                                 <MudButton Size="Size.Small" Color="Color.Success" Variant="Variant.Filled" OnClick="@(() => VerifyAsync(p.PaymentID, true))">@L["approve", "Approve"]</MudButton>
@@ -286,8 +286,11 @@
     {
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
         int.TryParse(user.FindFirst(AdminClaimTypes.MemberId)?.Value, out var memberId);
-        await PaymentService.VerifyAsync(paymentId, memberId, approve, null);
-        Snackbar.Add(L["saved", "Saved."], Severity.Success);
+        if (!_canRecord || !_items.Any(p => p.PaymentID == paymentId && (_isMaster || p.WebsiteID == _websiteId))) return;
+        if (await PaymentService.VerifyAsync(paymentId, memberId, approve, null))
+            Snackbar.Add(L["saved", "Saved."], Severity.Success);
+        else
+            Snackbar.Add(L["payments.review_failed", "Payment could not be updated. Check its current status and amount."], Severity.Warning);
         await LoadAsync();
     }
 }

@@ -1,0 +1,23 @@
+@inject IPageLocalizer L
+
+@if (Sale.ParentOrderID is int parent)
+{
+    <MudLink Href="@($"/orders/{parent}")">@L["orders.original", "Original order"] #@parent</MudLink>
+}
+@if (Sale.WalletCredits > 0 || Sale.Supplements.Count > 0)
+{
+    <MudText>@L["orders.original_total", "Original total"] @Sale.GrandTotal.ToString("0.####") @Sale.CurrencyCode</MudText>
+    @foreach (var item in Sale.OrderItems.Where(i => i.CreditedQuantity > 0))
+    {
+        <MudText>@L["orders.credited", "Wallet credit"] · @item.TitleSnapshot × @item.CreditedQuantity · −@item.CreditedAmount.ToString("0.####") @Sale.CurrencyCode</MudText>
+    }
+    @foreach (var child in Sale.Supplements)
+    {
+        <div><MudLink Href="@($"/orders/{child.OrderID}")">@child.OrderNumber</MudLink> · @((OrderStatus)child.Status) · +@child.Amount.ToString("0.####") @Sale.CurrencyCode</div>
+    }
+    <MudText Typo="Typo.h6">@L["orders.combined", "Combined total"] @Sale.CombinedTotal.ToString("0.####") @Sale.CurrencyCode</MudText>
+}
+
+@code {
+    [Parameter, EditorRequired] public Order Sale { get; set; } = null!;
+}

@@ -3,9 +3,21 @@ using System.Collections.Generic;
 
 namespace Dotnetable.Domain.Entities;
 
+public sealed record SupplementInvoice(int OrderID, string OrderNumber, byte Status, decimal Amount);
+
 public partial class Order
 {
     public int OrderID { get; set; }
+    public int? ParentOrderID { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? PaymentLinkKey { get; set; }
+
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public List<SupplementInvoice> Supplements { get; set; } = new();
+
+    public decimal WalletCredits => OrderItems.Sum(i => i.CreditedAmount);
+    public decimal CombinedTotal => GrandTotal - WalletCredits + Supplements.Sum(s => s.Amount);
 
     public int WebsiteID { get; set; }
 

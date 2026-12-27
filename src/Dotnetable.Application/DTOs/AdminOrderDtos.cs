@@ -15,6 +15,7 @@ public sealed class AdminOrderLineRequest
     /// Ignored when <see cref="ProductVariantId"/> is set (title is snapshotted from the variant).
     /// </summary>
     public string? CustomTitle { get; set; }
+    public string? Description { get; set; }
 
     /// <summary>Optional SKU label for free-form lines.</summary>
     public string? CustomSku { get; set; }
@@ -88,6 +89,8 @@ public sealed class AdminCreateOrderRequest
 {
     public int WebsiteId { get; set; }
     public int WebsiteClientId { get; set; }
+    public int? ParentOrderId { get; set; }
+    public bool CreatePaymentLink { get; set; }
 
     /// <summary>Existing saved address; mutually exclusive with <see cref="NewAddress"/> when both are usable.</summary>
     public int? WebsiteClientAddressId { get; set; }

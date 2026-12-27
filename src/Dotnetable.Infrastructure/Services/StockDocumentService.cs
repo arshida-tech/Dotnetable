@@ -1144,7 +1144,7 @@ public class StockDocumentService : IStockDocumentService
             .Select(g => new StockDocumentLineRequest
             {
                 ProductVariantID = g.Key,
-                Quantity = g.Sum(x => x.Quantity),
+                Quantity = g.Sum(x => x.RemainingQuantity),
                 UnitCost = g.Max(x => x.UnitCost > 0
                     ? x.UnitCost
                     : StockCost.Round(x.UnitCostUsd * (usdToLocal > 0 ? usdToLocal : 1m))),

@@ -1,0 +1,138 @@
+@inject ICartService Carts
+@inject IOrderAdjustmentService Adjustments
+@inject AuthenticationStateProvider AuthState
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject IPageLocalizer L
+
+@if (_allowed)
+{
+    <MudPaper Class="pa-4 my-3" Outlined="true">
+        <MudText Typo="Typo.subtitle1">@L["orders.adjust", "Edit items"]</MudText>
+        @if (Sale is null)
+        {
+            @if (_cart is null)
+            {
+                <MudButton Disabled="_busy" OnClick="OpenCart">@L["orders.open_cart", "Open customer cart"]</MudButton>
+            }
+            else
+            {
+                @foreach (var line in _cart.Items)
+                {
+                    <MudStack Row="true" AlignItems="AlignItems.Center">
+                        <MudText>@line.Title · @line.Sku × @line.Quantity · @line.LineTotal.Amount.ToString("0.####") @line.LineTotal.CurrencyCode</MudText>
+                        <MudIconButton Disabled="_busy" Icon="@Icons.Material.Filled.Remove" OnClick="@(() => SetQuantity(line, line.Quantity - 1))" />
+                        <MudIconButton Disabled="@(_busy || line.Quantity >= line.MaxPurchasable)" Icon="@Icons.Material.Filled.Add" OnClick="@(() => SetQuantity(line, line.Quantity + 1))" />
+                        <MudIconButton Disabled="_busy" Color="Color.Error" Icon="@Icons.Material.Filled.Delete" OnClick="@(() => SetQuantity(line, 0))" />
+                    </MudStack>
+                }
+            }
+        }
+        else if (_refund)
+        {
+            @foreach (var line in Sale.OrderItems.Where(i => i.RemainingQuantity > 0))
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Class="my-2">
+                    <MudText>@line.TitleSnapshot × @line.RemainingQuantity</MudText>
+                    <MudNumericField T="int" Label="@L["orders.remove_qty", "Remove quantity"]" Min="1" Max="line.RemainingQuantity"
+                        Value="_counts[line.OrderItemID]" ValueChanged="@(n => _counts[line.OrderItemID] = n)" />
+                    <MudButton Disabled="_busy" Color="Color.Warning" OnClick="@(() => Credit(line))">
+                        @L["orders.credit_wallet", "Remove and credit wallet"] @OrderCredit.Amount(Sale, line, _counts[line.OrderItemID]).ToString("0.####") @Sale.CurrencyCode
+                    </MudButton>
+                </MudStack>
+            }
+        }
+        @if ((Sale is null && _cart != null) || (Sale != null && Sale.ParentOrderID == null))
+        {
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudNumericField T="int" Min="1" Max="100000" @bind-Value="_quantity" Label="@L["quantity", "Quantity"]" />
+                <MudButton Disabled="_busy" Color="Color.Primary" Variant="Variant.Outlined" OnClick="Pick">
+                    @(Sale == null ? L["orders.add_cart", "Add product to cart"] : L["orders.add_invoice", "Add product on supplemental invoice"])
+                </MudButton>
+            </MudStack>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public int WebsiteId { get; set; }
+    [Parameter] public int ClientId { get; set; }
+    [Parameter] public Order? Sale { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    private int _member, _quantity = 1;
+    private bool _allowed, _refund, _busy;
+    private CartViewDto? _cart;
+    private readonly Dictionary<int, int> _counts = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        _allowed = WebsiteId > 0 && ClientId > 0 && AdminPolicies.Allows(user, RoleKeys.OrdersEdit)
+            && int.TryParse(user.FindFirst(AdminClaimTypes.MemberId)?.Value, out _member)
+            && (user.HasClaim(AdminClaimTypes.Master, "true") || user.HasClaim(AdminClaimTypes.WebsiteId, WebsiteId.ToString()));
+        _refund = AdminPolicies.Allows(user, RoleKeys.PaymentsRefund);
+        if (Sale != null)
+            foreach (var line in Sale.OrderItems) _counts.TryAdd(line.OrderItemID, 1);
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        if (!_allowed || _busy) return;
+        _busy = true;
+        try { await action(); }
+        catch (Exception) { Snackbar.Add(L["orders.edit_failed", "Could not update items. Refresh to check the latest order."], Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private Task OpenCart() => Run(async () =>
+    {
+        var cart = await Carts.GetOrCreateAsync(WebsiteId, ClientId, null);
+        _cart = await Carts.GetCartViewAsync(WebsiteId, cart.CartID);
+    });
+
+    private Task SetQuantity(CartItemViewDto line, int count) => Run(async () =>
+    {
+        if (_cart == null) return;
+        await Carts.UpdateQuantityAsync(_cart.CartID, line.CartItemID, count);
+        _cart = await Carts.GetCartViewAsync(WebsiteId, _cart.CartID);
+    });
+
+    private Task Credit(OrderItem line) => Run(async () =>
+    {
+        if (Sale == null || !_refund) return;
+        var count = _counts[line.OrderItemID];
+        var amount = OrderCredit.Amount(Sale, line, count);
+        if (amount <= 0 || await Dialogs.ShowMessageBoxAsync(L["orders.credit_wallet", "Remove and credit wallet"],
+            $"{line.TitleSnapshot} × {count} → {amount:0.####} {Sale.CurrencyCode}", yesText: L["confirm", "Confirm"], cancelText: L["cancel", "Cancel"]) != true) return;
+        var error = await Adjustments.CreditAsync(WebsiteId, Sale.OrderID, _member, line.OrderItemID, count, line.CreditedQuantity);
+        if (error != null) Snackbar.Add(error, Severity.Error);
+        else await Changed.InvokeAsync();
+    });
+
+    private Task Pick() => Run(async () =>
+    {
+        if (_quantity < 1) return;
+        var dialog = await Dialogs.ShowAsync<OrderProductPickDialog>(L["orders.pick_product", "Pick a product"],
+            new DialogParameters { [nameof(OrderProductPickDialog.WebsiteId)] = WebsiteId },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true });
+        if (await dialog.Result is not { Canceled: false, Data: OrderProductPickDialog.PickResult pick }) return;
+        if (Sale != null)
+        {
+            if (await Dialogs.ShowMessageBoxAsync(L["orders.add_invoice", "Add product on supplemental invoice"],
+                $"{pick.Product.Title} · {pick.Variant.Sku} × {_quantity}", yesText: L["confirm", "Confirm"], cancelText: L["cancel", "Cancel"]) != true) return;
+            var result = await Adjustments.AddAsync(WebsiteId, Sale.OrderID, _member, pick.Variant.ProductVariantID, pick.VendorProductId, _quantity);
+            if (!result.Success) Snackbar.Add(result.Error ?? "Error", Severity.Error);
+            else await Changed.InvokeAsync();
+        }
+        else if (_cart != null)
+        {
+            if (!pick.HasListing)
+            {
+                Snackbar.Add(L["orders.listing_required", "Select a product with an active store listing."], Severity.Warning);
+                return;
+            }
+            await Carts.AddItemAsync(WebsiteId, _cart.CartID, pick.Variant.ProductVariantID, _quantity, pick.VendorProductId);
+            _cart = await Carts.GetCartViewAsync(WebsiteId, _cart.CartID);
+        }
+    });
+}

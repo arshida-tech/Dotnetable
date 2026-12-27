@@ -519,7 +519,7 @@ public class CustomerReturnService : ICustomerReturnService
     {
         var ordered = await context.OrderItems.AsNoTracking()
             .Where(i => i.OrderID == orderId)
-            .Select(i => new { i.OrderItemID, i.Quantity })
+            .Select(i => new { i.OrderItemID, Quantity = i.Quantity - i.CreditedQuantity })
             .ToListAsync(ct);
         var used = await context.CustomerReturnRequestLines.AsNoTracking()
             .Where(l => l.ReturnRequest.OrderID == orderId

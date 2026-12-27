@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227141806_AgencyContractPayments";
+    public override string LastMigrationId => "20261227201046_QuickPaymentLink";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5062,6 +5062,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("PaidAt")
                     .HasColumnType("datetime");
 
+                b.Property<int?>("ParentOrderID")
+                    .HasColumnType("integer");
+
                 b.Property<string>("PartnerKey")
                     .HasMaxLength(40)
                     .HasColumnType("character varying(40)");
@@ -5076,6 +5079,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("PartnerReference")
                     .HasMaxLength(80)
                     .HasColumnType("character varying(80)");
+
+                b.Property<Guid?>("PaymentLinkKey")
+                    .HasColumnType("uuid");
 
                 b.Property<byte>("PreparationStatus")
                     .ValueGeneratedOnAdd()
@@ -5139,6 +5145,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 b.HasKey("OrderID");
+
+                b.HasIndex("ParentOrderID");
+
+                b.HasIndex("WebsiteID", "PaymentLinkKey");
 
                 b.HasIndex(new[] { "CouponID" }, "IX_Orders_CouponID");
 
@@ -5234,6 +5244,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<decimal>("CatalogUnitPrice")
                     .HasColumnType("decimal(18, 4)");
+
+                b.Property<decimal>("CreditedAmount")
+                    .ValueGeneratedOnAdd()
+                    .HasPrecision(18, 4)
+                    .HasColumnType("numeric(18,4)")
+                    .HasDefaultValue(0m);
+
+                b.Property<int>("CreditedQuantity")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0);
 
                 b.Property<decimal>("DiscountAmount")
                     .HasColumnType("decimal(18, 4)");
@@ -13657,6 +13679,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("CurrencyCode")
                     .IsRequired()
                     .HasConstraintName("FK_Orders_Currencies");
+
+                b.HasOne("Dotnetable.Domain.Entities.Order", null)
+                    .WithMany()
+                    .HasForeignKey("ParentOrderID")
+                    .OnDelete(DeleteBehavior.Restrict);
 
                 b.HasOne("Dotnetable.Domain.Entities.ShippingMethod", "ShippingMethod")
                     .WithMany("Orders")

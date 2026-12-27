@@ -53,8 +53,8 @@ public class CheckoutController : Controller
         var order = await _api.GetOrderAsync(orderId, ct);
         if (order is null) return NotFound();
 
-        var wallet = await _api.GetWalletBalanceAsync(ct);
-        ViewBag.WalletBalance = wallet.BalanceUsd;
+        var wallet = await _api.GetWalletBalanceAsync(ct, order.CurrencyCode);
+        ViewBag.WalletBalance = wallet.Balance;
         ViewBag.BankAccounts = await _api.GetOfflineBankAccountsAsync(ct);
         return View(order);
     }
@@ -100,5 +100,56 @@ public class CheckoutController : Controller
     {
         var order = await _api.GetOrderAsync(orderId, ct);
         return order is null ? NotFound() : View(order);
+    }
+
+    [HttpGet("/pay/{key:guid}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Quick(Guid key, CancellationToken ct)
+    {
+        Response.Headers["Referrer-Policy"] = "no-referrer";
+        Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
+        var page = await _api.GetQuickAsync(key, ct);
+        if (page == null) return NotFound();
+        ViewBag.Key = key;
+        return View(page);
+    }
+
+    [HttpPost("/pay/{key:guid}/receipt")]
+    [RequestSizeLimit(10 * 1024 * 1024)]
+    public async Task<IActionResult> QuickReceipt(Guid key, int bankAccountId, IFormFile? receipt, CancellationToken ct)
+    {
+        if (receipt == null) TempData["PaymentError"] = "Select the receipt image.";
+        else
+        {
+            var result = await _api.UploadReceiptAsync(receipt, ct, key, bankAccountId);
+            if (!result.Ok) TempData["PaymentError"] = result.Error;
+        }
+        return RedirectToAction(nameof(Quick), new { key });
+    }
+
+    [HttpPost("/pay/{key:guid}/online")]
+    public async Task<IActionResult> QuickOnline(Guid key, int gatewayId, CancellationToken ct)
+    {
+        Response.Headers["Referrer-Policy"] = "no-referrer";
+        var result = await _api.StartQuickAsync(key, gatewayId, ct);
+        if (result.Success && Uri.TryCreate(result.RedirectUrl, UriKind.Absolute, out var uri)
+            && uri.Scheme is "https" or "http")
+        {
+            if (result.Method.Equals("POST", StringComparison.OrdinalIgnoreCase)) return View("GatewayPost", result);
+            return Redirect(uri.AbsoluteUri);
+        }
+        TempData["PaymentError"] = result.Error ?? "Could not open the gateway.";
+        return RedirectToAction(nameof(Quick), new { key });
+    }
+
+    [HttpGet("/pay/{key:guid}/return"), HttpPost("/pay/{key:guid}/return"), IgnoreAntiforgeryToken]
+    public async Task<IActionResult> QuickReturn([FromRoute] Guid key, CancellationToken ct)
+    {
+        var fields = Request.Query.ToDictionary(p => p.Key, p => p.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+        if (Request.HasFormContentType)
+            foreach (var field in await Request.ReadFormAsync(ct)) fields[field.Key] = field.Value.ToString();
+        if (!await _api.CompletePaymentAsync(fields, ct))
+            TempData["PaymentError"] = "Payment was not confirmed. Check the status before retrying.";
+        return RedirectToAction(nameof(Quick), new { key });
     }
 }

@@ -21,6 +21,8 @@
         }
         @if (_canCreate)
         {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Link"
+                       Href="/orders/new?quick=true">@L["orders.quick", "Quick payment link"]</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add"
                        Href="/orders/new">
                 @L["orders.create", "Create order"]

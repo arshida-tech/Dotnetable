@@ -150,6 +150,7 @@ else if (_client is not null)
 
     @if (!_isNew)
     {
+    <Dotnetable.Admin.Components.Pages.Orders.CustomerItems @key="_client.WebsiteClientID" WebsiteId="_client.WebsiteID" ClientId="_client.WebsiteClientID" />
     <MudPaper Elevation="0" Class="border rounded-lg pa-6 mt-4">
         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
             <MudText Typo="Typo.subtitle1" Class="fw-bold">

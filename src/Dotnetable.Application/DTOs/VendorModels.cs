@@ -2,6 +2,7 @@ namespace Dotnetable.Application.DTOs;
 
 public sealed class VendorProductListItemDto
 {
+    public int WebsiteID { get; init; }
     public int VendorProductID { get; init; }
     public int VendorID { get; init; }
     public string VendorName { get; init; } = string.Empty;

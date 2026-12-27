@@ -1,6 +1,8 @@
 @page "/orders/{OrderId:int}"
 @attribute [Authorize(Policy = RoleKeys.OrdersView)]
 @inject IOrderService OrderService
+@inject IWebsiteService Sites
+@inject IJSRuntime ClipboardJs
 @inject IPaymentService PaymentService
 @inject IBankAccountService BankAccountService
 @inject IFinancialLedgerService Ledger
@@ -43,6 +45,13 @@ else
         </MudStack>
     </MudStack>
 
+    @if (_paymentUrl != null && _canEdit && _order.Status == (byte)OrderStatus.PendingPayment)
+    {
+        <MudStack Row="true" Class="mb-4" AlignItems="AlignItems.Center">
+            <MudTextField T="string" ReadOnly="true" Value="_paymentUrl" Label="@L["orders.quick", "Quick payment link"]" />
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="CopyPaymentUrl">@L["orders.copy_link", "Copy payment link"]</MudButton>
+        </MudStack>
+    }
     <MudGrid Spacing="3">
         <MudItem xs="12" md="8">
             <MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-3">
@@ -84,9 +93,10 @@ else
                                     {
                                         @item.TitleSnapshot
                                     }
+                                    <div style="white-space:pre-wrap">@item.LineDescription</div>
                                 </td>
                                 <td><code>@item.SkuSnapshot</code></td>
-                                <td>@item.Quantity</td>
+                                <td>@item.RemainingQuantity / @item.Quantity</td>
                                 <td>@item.CatalogUnitPrice.ToString("0.##")</td>
                                 <td>@item.UnitPrice.ToString("0.##")</td>
                                 <td>@item.UnitMarkup.ToString("0.##")</td>
@@ -96,6 +106,12 @@ else
                     </tbody>
                 </MudSimpleTable>
             </MudPaper>
+
+            <AdjustmentSummary Sale="_order" />
+            @if (_order.PaidAt != null && _order.Status is >= (byte)OrderStatus.Paid and <= (byte)OrderStatus.Completed)
+            {
+                <CustomerItems @key="_order" WebsiteId="_order.WebsiteID" ClientId="_order.WebsiteClientID" Sale="_order" Changed="LoadAsync" />
+            }
 
             @if (!string.IsNullOrWhiteSpace(_order.PartnerKey))
             {
@@ -535,6 +551,16 @@ else
     private OrderStatus _newStatus;
     private string? _note;
     private int? _currentMemberId;
+    private string? _paymentUrl;
+    private async Task CopyPaymentUrl()
+    {
+        try
+        {
+            await ClipboardJs.InvokeVoidAsync("navigator.clipboard.writeText", _paymentUrl);
+            Snackbar.Add(L["copied", "Copied"], Severity.Success);
+        }
+        catch (JSException) { Snackbar.Add(L["orders.copy_manually", "Select and copy the link manually."], Severity.Info); }
+    }
     private OrderPreparationStatus _prepStatus;
     private OrderShippingStatus _shipStatus;
     private string? _trackingCode;
@@ -744,6 +770,16 @@ else
     {
         _loading = true;
         _order = await OrderService.GetByIdAsync(OrderId);
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        if (_order != null && !user.HasClaim(AdminClaimTypes.Master, "true")
+            && !user.HasClaim(AdminClaimTypes.WebsiteId, _order.WebsiteID.ToString()))
+        {
+            _order = null;
+            _loading = false;
+            return;
+        }
+        _paymentUrl = _order?.PaymentLinkKey is Guid key
+            ? QuickPaymentUrl.Build((await Sites.GetByIdAsync(_order.WebsiteID))?.WebsiteAddress, key) : null;
         _fin = await Ledger.GetOrderSummaryAsync(OrderId);
         _outboundDocId = null;
         _outboundDocNumber = null;

@@ -1,0 +1,17 @@
+@model Dotnetable.Application.DTOs.GatewayInitiateResult
+@{ Layout = null; }
+<!doctype html>
+<html><head><meta charset="utf-8" /><title>Payment</title></head>
+<body>
+<form id="gateway" method="post" action="@Model.RedirectUrl" asp-antiforgery="false">
+    @if (Model.Fields != null)
+    {
+        foreach (var pair in Model.Fields)
+        {
+            <input type="hidden" name="@pair.Key" value="@pair.Value" />
+        }
+    }
+    <button type="submit">Continue to payment · ادامه پرداخت</button>
+</form>
+<script>document.getElementById('gateway').submit();</script>
+</body></html>

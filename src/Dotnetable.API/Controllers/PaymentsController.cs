@@ -42,24 +42,36 @@ public class PaymentsController : BaseController
     {
         var website = await ResolveWebsiteAsync(_websiteService, ct);
         if (website is null) return NotFound(new { message = "Website could not be resolved." });
-        if (file.Length == 0) return BadRequest(new { message = "No file uploaded." });
+        var (id, error) = await SaveReceiptAsync(website, CurrentClientId, file, ct);
+        return id is null ? BadRequest(new { message = error }) : Ok(new { fileId = id });
+    }
+
+    private async Task<(int? FileId, string? Error)> SaveReceiptAsync(Website website, int clientId, IFormFile file, CancellationToken ct)
+    {
+        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (file.Length is <= 0 or > 10000000 || ext is not (".png" or ".jpg" or ".jpeg" or ".webp"))
+            return (null, "Upload a PNG, JPEG or WebP receipt up to 10 MB.");
 
         var storages = await _storageSettings.GetActiveForWebsiteAsync(website.WebsiteID, ct);
         var storage = storages.FirstOrDefault();
-        if (storage is null) return StatusCode(503, new { message = "No storage backend is configured for this website." });
+        if (storage is null) return (null, "No storage backend is configured for this website.");
 
         await using var stream = file.OpenReadStream();
-        var record = await _files.UploadAsync(new FileUploadRequest
+        try
         {
-            WebsiteID = website.WebsiteID,
-            StorageSettingID = storage.WebsiteStorageSettingsID,
-            Content = stream,
-            OriginalFileName = file.FileName,
-            MimeType = file.ContentType,
-            Title = "Payment receipt",
-        }, ct);
-
-        return Ok(new { fileId = record.FileRecordID });
+            var record = await _files.UploadAsync(new FileUploadRequest
+            {
+                WebsiteID = website.WebsiteID,
+                StorageSettingID = storage.WebsiteStorageSettingsID,
+                Content = stream,
+                OriginalFileName = "receipt" + ext,
+                MimeType = ext switch { ".png" => "image/png", ".webp" => "image/webp", _ => "image/jpeg" },
+                KeepOriginalFormat = true,
+                Title = $"Payment receipt #{clientId}",
+            }, ct);
+            return (record.FileRecordID, null);
+        }
+        catch (InvalidOperationException) { return (null, "Receipt image could not be saved. Check file size and format."); }
     }
 
     /// <summary>The website's own bank accounts customers may transfer to for manual/offline payment.</summary>
@@ -70,7 +82,55 @@ public class PaymentsController : BaseController
         if (website is null) return NotFound(new { message = "Website could not be resolved." });
 
         var accounts = await _bankAccounts.GetOfflinePaymentAccountsAsync(website.WebsiteID, ct);
-        return Ok(accounts.Select(a => new { a.BankAccountID, BankName = a.Bank.Name, a.Title, a.OwnerName, a.IBAN, a.CardNumber }));
+        return Ok(Destinations(accounts));
+    }
+
+    private static PaymentDestination[] Destinations(IEnumerable<BankAccount> accounts) =>
+        accounts.Where(a => !string.IsNullOrWhiteSpace(a.CardNumber) || !string.IsNullOrWhiteSpace(a.IBAN)
+            || !string.IsNullOrWhiteSpace(a.AccountNumber))
+            .Select(a => new PaymentDestination(a.BankAccountID, a.Bank.Name, a.Title, a.OwnerName,
+                a.AccountNumber, a.IBAN, a.CardNumber)).ToArray();
+
+    [AllowAnonymous, HttpGet("quick/{key:guid}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Quick(Guid key, [FromServices] IQuickPaymentService links, CancellationToken ct)
+    {
+        var site = await ResolveWebsiteAsync(_websiteService, ct);
+        if (site == null || await links.FindAsync(site.WebsiteID, key, ct) is not { } target) return NotFound();
+        if (!target.Invoice.CanPay) return Ok(new QuickPaymentPage(target.Invoice, [], []));
+        var banks = Destinations(await _bankAccounts.GetOfflinePaymentAccountsAsync(site.WebsiteID, ct));
+        var gateways = await _online.GetAvailableAsync(site.WebsiteID, ct);
+        return Ok(new QuickPaymentPage(target.Invoice, banks,
+            gateways.Select(g => new GatewayChoice(g.PaymentGatewayID, g.Name)).ToArray()));
+    }
+
+    [AllowAnonymous, HttpPost("quick/{key:guid}/online/{gatewayId:int}")]
+    public async Task<IActionResult> QuickOnline(Guid key, int gatewayId, [FromServices] IQuickPaymentService links, CancellationToken ct)
+    {
+        var site = await ResolveWebsiteAsync(_websiteService, ct);
+        if (site == null || await links.FindAsync(site.WebsiteID, key, ct) is not { } target) return NotFound();
+        var url = QuickPaymentUrl.Build(site.WebsiteAddress, key);
+        if (url == null || !target.Invoice.CanPay) return BadRequest(new { message = "Invoice unavailable." });
+        var result = await _online.StartAsync(site.WebsiteID, target.ClientId, target.OrderId, gatewayId, url + "/return", null, ct);
+        return result.Success
+            ? Ok(result with { Authority = null })
+            : BadRequest(new { message = result.Error });
+    }
+
+    [AllowAnonymous, HttpPost("quick/{key:guid}/receipt/{accountId:int}")]
+    [RequestSizeLimit(10 * 1024 * 1024)]
+    public async Task<IActionResult> QuickReceipt(Guid key, int accountId, IFormFile file,
+        [FromServices] IQuickPaymentService links, CancellationToken ct)
+    {
+        var site = await ResolveWebsiteAsync(_websiteService, ct);
+        if (site == null || await links.FindAsync(site.WebsiteID, key, ct) is not { } target) return NotFound();
+        if (!target.Invoice.CanPay) return BadRequest(new { message = "Invoice unavailable." });
+        var banks = Destinations(await _bankAccounts.GetOfflinePaymentAccountsAsync(site.WebsiteID, ct));
+        if (!banks.Any(b => b.BankAccountID == accountId)) return BadRequest(new { message = "Invalid destination." });
+        var (id, error) = await SaveReceiptAsync(site, target.ClientId, file, ct);
+        if (id == null) return BadRequest(new { message = error });
+        var result = await _paymentService.SubmitBankReceiptAsync(site.WebsiteID, target.ClientId, target.OrderId, accountId, id.Value, ct);
+        return result.Success ? Ok(new { received = true }) : BadRequest(new { message = result.Error });
     }
 
     public sealed record WalletPaymentRequest(int OrderId);
@@ -168,7 +228,7 @@ public class PaymentsController : BaseController
 
         if (Request.HasFormContentType)
         {
-            foreach (var (key, value) in Request.Form)
+            foreach (var (key, value) in await Request.ReadFormAsync(ct))
                 values[key] = value.ToString();
         }
 

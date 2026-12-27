@@ -21,17 +21,6 @@ public sealed class ShippingOptionDto
     public decimal PriceUsd { get; set; }
 }
 
-/// <summary>The website's own bank account, for manual/offline customer transfers.</summary>
-public sealed class OfflineBankAccountDto
-{
-    public int BankAccountID { get; set; }
-    public string? BankName { get; set; }
-    public string Title { get; set; } = string.Empty;
-    public string? OwnerName { get; set; }
-    public string? IBAN { get; set; }
-    public string? CardNumber { get; set; }
-}
-
 /// <summary>A flattened wishlist row as returned by the API.</summary>
 public sealed class WishlistItemView
 {
@@ -960,40 +949,74 @@ public class ApiClient
     public Task<AuthApiResult> SubmitBankReceiptAsync(int orderId, int bankAccountId, int receiptFileId, CancellationToken ct = default) =>
         PostAsync("api/payments/receipt", new { orderId, bankAccountId, receiptFileId }, ct);
 
-    public async Task<IReadOnlyList<OfflineBankAccountDto>> GetOfflineBankAccountsAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<PaymentDestination>> GetOfflineBankAccountsAsync(CancellationToken ct = default)
     {
-        try { return await _http.GetFromJsonAsync<List<OfflineBankAccountDto>>("api/payments/bank-accounts", ct) ?? new(); }
-        catch (HttpRequestException) { return Array.Empty<OfflineBankAccountDto>(); }
+        return await GetOrNullAsync<List<PaymentDestination>>("api/payments/bank-accounts", ct) ?? [];
     }
 
-    public async Task<(bool Ok, int? FileId, string? Error)> UploadReceiptAsync(IFormFile file, CancellationToken ct = default)
+    public Task<QuickPaymentPage?> GetQuickAsync(Guid key, CancellationToken ct) =>
+        GetOrNullAsync<QuickPaymentPage>($"api/payments/quick/{key:N}", ct);
+
+    public async Task<GatewayInitiateResult> StartQuickAsync(Guid key, int gatewayId, CancellationToken ct)
     {
+        using var response = await _http.PostAsync($"api/payments/quick/{key:N}/online/{gatewayId}", null, ct);
+        if (response.IsSuccessStatusCode &&
+            await response.Content.ReadFromJsonAsync<GatewayInitiateResult>(cancellationToken: ct) is { } result)
+            return result;
+        return GatewayInitiateResult.Fail(await PaymentError(response, ct));
+    }
+
+    public async Task<bool> CompletePaymentAsync(Dictionary<string, string> fields, CancellationToken ct)
+    {
+        using var content = new FormUrlEncodedContent(fields);
+        using var response = await _http.PostAsync("api/payments/online/callback", content, ct);
+        return response.IsSuccessStatusCode;
+    }
+
+    private static async Task<string> PaymentError(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("message", out var message)
+                && message.ValueKind == JsonValueKind.String) return message.GetString()!;
+        }
+        catch (JsonException) { }
+        return "Payment could not be processed. Check the invoice status before retrying.";
+    }
+
+    public async Task<(bool Ok, int? FileId, string? Error)> UploadReceiptAsync(IFormFile file, CancellationToken ct = default,
+        Guid? key = null, int? accountId = null)
+    {
+        if (file.Length is <= 0 or > 10000000) return (false, null, "Select an image up to 10 MB.");
         using var content = new MultipartFormDataContent();
         using var stream = file.OpenReadStream();
         using var streamContent = new StreamContent(stream);
-        if (!string.IsNullOrEmpty(file.ContentType))
-            streamContent.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(file.ContentType);
+        if (System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(file.ContentType, out var mediaType))
+            streamContent.Headers.ContentType = mediaType;
         content.Add(streamContent, "file", file.FileName);
 
         HttpResponseMessage response;
-        try { response = await _http.PostAsync("api/payments/receipt-upload", content, ct); }
+        var path = key == null ? "api/payments/receipt-upload" : $"api/payments/quick/{key:N}/receipt/{accountId}";
+        try { response = await _http.PostAsync(path, content, ct); }
         catch (HttpRequestException) { return (false, null, "Service is unavailable."); }
 
-        if (!response.IsSuccessStatusCode)
+        using (response)
         {
-            var err = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>(cancellationToken: ct);
-            return (false, null, err?.GetValueOrDefault("message"));
+            if (!response.IsSuccessStatusCode) return (false, null, await PaymentError(response, ct));
+            if (key != null) return (true, null, null);
+            var ok = await response.Content.ReadFromJsonAsync<Dictionary<string, int>>(cancellationToken: ct);
+            var id = ok?.GetValueOrDefault("fileId");
+            return (id > 0, id, null);
         }
-
-        var ok = await response.Content.ReadFromJsonAsync<Dictionary<string, int>>(cancellationToken: ct);
-        return (true, ok?.GetValueOrDefault("fileId"), null);
     }
 
     // ── Wallet ───────────────────────────────────────────────────────
 
-    public async Task<WalletBalanceDto> GetWalletBalanceAsync(CancellationToken ct = default)
+    public async Task<WalletBalanceDto> GetWalletBalanceAsync(CancellationToken ct = default, string? currency = null)
     {
-        try { return await _http.GetFromJsonAsync<WalletBalanceDto>("api/wallet", ct) ?? new(); }
+        var path = "api/wallet/balance" + (currency == null ? "" : "?currencyCode=" + Uri.EscapeDataString(currency));
+        try { return await _http.GetFromJsonAsync<WalletBalanceDto>(path, ct) ?? new(); }
         catch (HttpRequestException) { return new(); }
     }
 

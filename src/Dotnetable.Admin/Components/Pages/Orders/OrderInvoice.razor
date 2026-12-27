@@ -320,6 +320,10 @@ else
                 </div>
             </div>
 
+            @if (_sale is not null)
+            {
+                <AdjustmentSummary Sale="_sale" />
+            }
             <footer class="print-doc-stamp">
                 @(_inv.Seller.LegalName ?? _inv.Seller.Name) · @L["invoice", "Invoice"] #@_inv.OrderNumber
             </footer>
@@ -345,6 +349,7 @@ else
     private OrderShippingStatus _shipStatus;
     private string? _trackingCode;
     private int? _memberId;
+    private Order? _sale;
 
     protected override async Task OnInitializedAsync()
     {
@@ -361,6 +366,11 @@ else
     private async Task ReloadInvoiceAsync()
     {
         _inv = await TaxReportService.GetOrderInvoiceAsync(OrderId);
+        var user = (await AuthState.GetAuthenticationStateAsync()).User;
+        if (_inv != null && !user.HasClaim(AdminClaimTypes.Master, "true")
+            && !user.HasClaim(AdminClaimTypes.WebsiteId, _inv.WebsiteId.ToString()))
+            _inv = null;
+        _sale = _inv == null ? null : await OrderService.GetByIdAsync(OrderId);
         if (_inv is not null)
         {
             _shareEmail = string.IsNullOrWhiteSpace(_shareEmail) ? (_inv.Buyer.Email?.Trim() ?? "") : _shareEmail;

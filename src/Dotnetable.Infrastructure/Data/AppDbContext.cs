@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Dotnetable.Domain.Entities;
 using Dotnetable.Domain.Enums;
@@ -2659,6 +2659,8 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<Order>(entity =>
         {
+            entity.HasOne<Order>().WithMany().HasForeignKey(o => o.ParentOrderID).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(o => new { o.WebsiteID, o.PaymentLinkKey });
             entity.HasIndex(e => e.CouponID, "IX_Orders_CouponID");
 
             entity.HasIndex(e => e.CreatedByMemberID, "IX_Orders_CreatedByMemberID");
@@ -2741,6 +2743,8 @@ public partial class AppDbContext : DbContext
 
         modelBuilder.Entity<OrderItem>(entity =>
         {
+            entity.Property(i => i.CreditedAmount).HasPrecision(18, 4).HasDefaultValue(0m);
+            entity.Property(i => i.CreditedQuantity).HasDefaultValue(0).IsConcurrencyToken();
             entity.HasIndex(e => e.OrderID, "IX_OrderItems_OrderID");
 
             entity.HasIndex(e => e.ProductVariantID, "IX_OrderItems_ProductVariantID");

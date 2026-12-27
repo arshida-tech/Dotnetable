@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = RoleKeys.OrdersEdit)]
 @using Dotnetable.Domain.Enums
 @inject IOrderService OrderService
+@inject IQuickPaymentService QuickPayments
 @inject IWebsiteClientService ClientService
 @inject IWebsiteClientAddressService AddressService
 @inject IBankAccountService BankAccountService
@@ -13,13 +14,13 @@
 @inject ISnackbar Snackbar
 @inject IPageLocalizer L
 
-<DNPageTitle Title=@L["orders.create", "Create order"] />
+<DNPageTitle Title="@PageTitleText" />
 
 <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-4">
     <MudStack Spacing="0">
-        <MudText Typo="Typo.h5" Class="fw-bold">@L["orders.create", "Create order"]</MudText>
+        <MudText Typo="Typo.h5" Class="fw-bold">@PageTitleText</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
-            @L["orders.create_hint", "Register a customer order from Instagram, WhatsApp, card-to-card, or other offline channels."]
+            @(Quick ? L["orders.quick_hint", "Select or register the customer. Anyone with the link can see the invoice details and pay without signing in."] : L["orders.create_hint", "Register a customer order from Instagram, WhatsApp, card-to-card, or other offline channels."])
         </MudText>
     </MudStack>
     <MudButton Variant="Variant.Outlined" OnClick="@(() => Nav.NavigateTo("/orders"))">@L["back", "Back"]</MudButton>
@@ -82,6 +83,21 @@ else
             </MudPaper>
         </MudItem>
 
+        @if (Quick)
+        {
+            <MudItem xs="12" md="6">
+                <MudStack Class="app-card pa-4" Spacing="3">
+                    <MudTextField @bind-Value="_freeTitle" MaxLength="300" Label="@L["title", "Title"]" Required="true" />
+                    <MudTextField @bind-Value="_details" Lines="5" MaxLength="1000" Label="@L["orders.details", "Specifications and description visible to payer"]" />
+                    <MudNumericField T="decimal" @bind-Value="_freePrice" Min="0m" Label="@($"{L["amount", "Amount"]} ({_currencyCode})")" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateLink" Disabled="_saving">
+                        @L["orders.create_link", "Create invoice and payment link"]
+                    </MudButton>
+                </MudStack>
+            </MudItem>
+        }
+        else
+        {
         @* ── Channel & tax ────────────────────────────────────── *@
         <MudItem xs="12" md="6">
             <MudPaper Elevation="0" Class="app-card rounded-lg pa-4">
@@ -336,10 +352,33 @@ else
                 <MudButton Variant="Variant.Outlined" OnClick="@(() => Nav.NavigateTo("/orders"))">@L["cancel", "Cancel"]</MudButton>
             </MudStack>
         </MudItem>
+        }
     </MudGrid>
 }
 
 @code {
+    [SupplyParameterFromQuery] public bool Quick { get; set; }
+    private string? _details;
+    private string PageTitleText => Quick ? L["orders.quick", "Quick payment link"] : L["orders.create", "Create order"];
+
+    private async Task CreateLink()
+    {
+        if (_saving || _currentMemberId is not int member) return;
+        if (_selectedClient is null || _selectedClient.WebsiteID != _websiteId)
+        {
+            Snackbar.Add(L["orders.customer_required", "Choose a customer."], Severity.Warning);
+            return;
+        }
+        _saving = true;
+        try
+        {
+            var result = await QuickPayments.CreateAsync(_websiteId, _selectedClient.WebsiteClientID, member,
+                _freeTitle ?? "", _details, _freePrice);
+            if (result.Success) Nav.NavigateTo($"/orders/{result.OrderId}");
+            else Snackbar.Add(result.Error ?? "Error", Severity.Error);
+        }
+        finally { _saving = false; }
+    }
     private bool _loading = true, _saving, _savingClient, _isMaster, _showQuickClient;
     private int _websiteId;
     private int? _currentMemberId;
