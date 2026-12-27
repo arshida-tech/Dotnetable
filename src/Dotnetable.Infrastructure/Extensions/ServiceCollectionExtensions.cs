@@ -214,6 +214,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISettlementService, SettlementService>();
         services.AddScoped<IFinancialLedgerService, FinancialLedgerService>();
         services.AddScoped<IAgencyContractService, AgencyContractService>();
+        services.AddScoped<IContractBillingService, ContractBillingService>();
         services.AddScoped<IChartOfAccountService, ChartOfAccountService>();
         services.AddScoped<IJournalService, JournalService>();
         services.AddScoped<IAccountingReportService, AccountingReportService>();

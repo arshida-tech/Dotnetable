@@ -33,7 +33,8 @@ public class ChartOfAccountService : IChartOfAccountService
 
     public async Task EnsureSeededAsync(int websiteId, CancellationToken ct = default)
     {
-        await using var _context = await _contextFactory.CreateDbContextAsync(ct);
+        await using var lease = await DbLease.OpenAsync(_contextFactory, ct);
+        var _context = lease.Context;
         await EnsureAccountsAsync(_context, websiteId, ct);
         await EnsurePeriodForDateAsync(_context, websiteId, DateOnly.FromDateTime(DateTime.UtcNow), ct);
         await _context.SaveChangesAsync(ct);
@@ -41,7 +42,8 @@ public class ChartOfAccountService : IChartOfAccountService
 
     public async Task EnsurePeriodForDateAsync(int websiteId, DateOnly date, CancellationToken ct = default)
     {
-        await using var _context = await _contextFactory.CreateDbContextAsync(ct);
+        await using var lease = await DbLease.OpenAsync(_contextFactory, ct);
+        var _context = lease.Context;
         await EnsurePeriodForDateAsync(_context, websiteId, date, ct);
         await _context.SaveChangesAsync(ct);
     }

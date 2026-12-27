@@ -70,6 +70,7 @@
             <MudSelect T="string" @bind-Value="_attention" Label="@L["contracts.attention", "Attention"]" Variant="Variant.Outlined" Dense="true" Clearable="true">
                 <MudSelectItem T="string" Value="@("due")">@L["contracts.attention.due", "Payment within 7 days"]</MudSelectItem>
                 <MudSelectItem T="string" Value="@("overdue")">@L["contracts.attention.overdue", "Payment overdue"]</MudSelectItem>
+                <MudSelectItem T="string" Value="@("receipts")">@L["contracts.attention.receipts", "Receipts awaiting review"]</MudSelectItem>
                 <MudSelectItem T="string" Value="@("ending")">@L["contracts.attention.ending", "Ending within 30 days"]</MudSelectItem>
                 <MudSelectItem T="string" Value="@("expired")">@L["contracts.attention.expired", "Term ended"]</MudSelectItem>
             </MudSelect>

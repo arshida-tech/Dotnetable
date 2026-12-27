@@ -222,6 +222,7 @@
     <Build Include="AdminNotifications.sql" />
     <Build Include="AgencyContracts.sql" />
     <Build Include="AgencyContractInstallments.sql" />
+    <Build Include="AgencyContractPayments.sql" />
     <Build Include="AgencyContractReminders.sql" />
     <Build Include="AgencyContractTariffs.sql" />
     <Build Include="MenuItems.sql" />

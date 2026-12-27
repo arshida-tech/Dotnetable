@@ -36,7 +36,8 @@ public class GlProjector : IGlProjector
 
     public async Task ProjectEventGroupAsync(int websiteId, Guid eventGroupId, CancellationToken ct = default)
     {
-        await using var _context = await _contextFactory.CreateDbContextAsync(ct);
+        await using var lease = await DbLease.OpenAsync(_contextFactory, ct);
+        var _context = lease.Context;
 
         await _coa.EnsureSeededAsync(websiteId, ct);
         var sourceKey = $"L1:{eventGroupId:N}";

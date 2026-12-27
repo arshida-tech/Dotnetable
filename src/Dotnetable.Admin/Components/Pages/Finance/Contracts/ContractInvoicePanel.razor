@@ -1,0 +1,234 @@
+@inject IContractBillingService Billing
+@inject NavigationManager Nav
+@inject IPageLocalizer L
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject ILogger<ContractInvoicePanel> Logger
+
+@if (_invoice is not null)
+{
+    <style>
+        @@media print {
+            body *:not(:has(#contract-invoice)):not(#contract-invoice):not(#contract-invoice *) { display: none !important; }
+            #contract-invoice button { display: none !important; }
+            body *:has(#contract-invoice) { margin: 0 !important; padding: 0 !important; box-shadow: none !important; }
+        }
+    </style>
+    <MudPaper Class="app-card pa-4 mb-4" Elevation="0">
+        <section id="contract-invoice">
+            <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                <MudText Typo="Typo.h6">@L["invoice", "Invoice"] @_invoice.Number</MudText>
+                <MudText>@_invoice.IssuedOn.ToString("yyyy-MM-dd")</MudText>
+                <MudIconButton Class="d-print-none" Icon="@Icons.Material.Filled.Print" OnClick="PrintAsync" aria-label="Print" />
+            </MudStack>
+            <MudText>@L["contracts.issuer", "Issued by"] @_invoice.Issuer · @_invoice.Address</MudText>
+            <MudText>@L["contracts.buyer", "Bill to"] @_invoice.Customer · @Detail.ClientWebsiteAddress</MudText>
+            <MudText Class="my-2">@Detail.Title · @Detail.StartDate.ToString("yyyy-MM-dd") — @Detail.EndDate.ToString("yyyy-MM-dd")</MudText>
+            <MudSimpleTable Dense="true">
+                <thead><tr>
+                    <th>#</th><th>@L["contracts.due", "Due"]</th><th>@L["amount", "Amount"]</th>
+                    <th>@L["paid", "Paid"]</th><th>@L["contracts.remaining", "Balance"]</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var row in Detail.Installments)
+                    {
+                        <tr>
+                            <td>@row.Sequence</td><td>@row.DueDate.ToString("yyyy-MM-dd")</td>
+                            <td>@Money(row.Amount)</td><td>@Money(row.PaidAmount)</td>
+                            <td>@(row.Status == (byte)AgencyInstallmentStatus.Waived ? L["contracts.waived", "Waived"] : Money(row.RemainingAmount))</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+            <MudText Class="mt-2" Typo="Typo.subtitle1">@L["total", "Total"] @Money(Detail.Installments.Sum(i => i.Amount)) · @L["contracts.paid", "Paid"] @Money(Detail.PaidAmount) · @L["contracts.remaining", "Balance"] @Money(Detail.RemainingAmount)</MudText>
+            @if (Detail.WaivedAmount > 0)
+            {
+                <MudText>@L["contracts.waived", "Waived"] @Money(Detail.WaivedAmount)</MudText>
+            }
+        </section>
+
+        @if (_unconfirmed && Detail.RemainingAmount > 0 && !_invoice.Payments.Any(p => p.Status == PaymentStatus.Pending && p.GatewayConfirmed))
+        {
+            <MudAlert Severity="Severity.Warning">@L["contracts.unconfirmed", "Payment could not be confirmed. Check the balance before paying again."]</MudAlert>
+        }
+        @if (!IsMaster && Detail.Status == (byte)AgencyContractStatus.Active && Detail.RemainingAmount > 0)
+        {
+            @if (_available.Count > 0)
+            {
+                <MudStack Class="mt-3" Spacing="2">
+                    <MudSelect T="int" Label="@L["contracts.payment_for", "Pay installment"]" @bind-Value="_installmentId" Variant="Variant.Outlined">
+                        @foreach (var row in _available)
+                        {
+                            <MudSelectItem T="int" Value="@row.AgencyContractInstallmentID">#@row.Sequence · @Money(row.RemainingAmount)</MudSelectItem>
+                        }
+                    </MudSelect>
+                    @if (_invoice.Gateways.Count > 0)
+                    {
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Class="flex-wrap">
+                            @foreach (var gateway in _invoice.Gateways)
+                            {
+                                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_busy" OnClick="@(() => StartAsync(gateway.Id))">
+                                    @L["contracts.pay_online", "Pay online"] · @gateway.Label
+                                </MudButton>
+                            }
+                        </MudStack>
+                    }
+                    @if (_invoice.Accounts.Count > 0)
+                    {
+                        <MudText Typo="Typo.subtitle1">@L["contracts.bank_transfer", "Bank transfer"]</MudText>
+                        <MudSelect T="int" Label="@L["contracts.destination", "Destination account"]" @bind-Value="_accountId" Variant="Variant.Outlined">
+                            @foreach (var account in _invoice.Accounts)
+                            {
+                                <MudSelectItem T="int" Value="@account.Id">@account.Label</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudTextField T="string" Label="@L["contracts.bank_reference", "Bank tracking number"]" @bind-Value="_reference" MaxLength="100" Variant="Variant.Outlined" Immediate="true" />
+                        <label>@L["contracts.receipt_image", "Receipt image (JPEG or PNG, up to 5 MB)"]
+                            <InputFile OnChange="SelectReceipt" accept="image/jpeg,image/png" />
+                        </label>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@(_busy || _file is null || string.IsNullOrWhiteSpace(_reference))" OnClick="SubmitAsync">
+                            @L["contracts.send_receipt", "Submit receipt for review"]
+                        </MudButton>
+                    }
+                    @if (_invoice.Gateways.Count + _invoice.Accounts.Count == 0)
+                    {
+                        <MudAlert Severity="Severity.Info">@L["contracts.no_payment", "Contact the issuer for payment instructions."]</MudAlert>
+                    }
+                </MudStack>
+            }
+        }
+        @foreach (var payment in _invoice.Payments)
+        {
+            <MudDivider Class="my-3" />
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="flex-wrap">
+                <MudText>#@Detail.Installments.First(i => i.AgencyContractInstallmentID == payment.InstallmentId).Sequence · @payment.Method · @Money(payment.Amount) · @payment.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm") · @payment.Reference</MudText>
+                <MudChip T="string" Color="@(payment.Status == PaymentStatus.Paid ? Color.Success : Color.Default)">@L[$"contracts.payment.{payment.Status}", payment.Status.ToString()]</MudChip>
+                @if (IsMaster && payment.IsReceipt)
+                {
+                    <MudButton Disabled="_busy" OnClick="@(() => PreviewAsync(payment.Id))">@L["contracts.view_receipt", "View receipt"]</MudButton>
+                }
+            </MudStack>
+            @if (IsMaster && payment.Id == _previewId && _preview is not null)
+            {
+                <img src="@_preview" style="max-width:100%;max-height:65vh" alt="Receipt" />
+                @if (payment.Status == PaymentStatus.Pending)
+                {
+                    <MudStack Row="true">
+                        <MudButton Disabled="_busy" Color="Color.Success" Variant="Variant.Filled" OnClick="@(() => ReviewAsync(payment.Id, true))">@L["contracts.confirm_receipt", "Confirm payment"]</MudButton>
+                        <MudButton Disabled="_busy" Color="Color.Error" OnClick="@(() => ReviewAsync(payment.Id, false))">@L["contracts.reject_receipt", "Reject receipt"]</MudButton>
+                    </MudStack>
+                }
+            }
+            @if (payment.Status == PaymentStatus.Pending && payment.GatewayConfirmed)
+            {
+                <MudAlert Severity="Severity.Info">@L["contracts.captured", "Bank payment confirmed. Awaiting accounting. Please do not pay again."]</MudAlert>
+                @if (IsMaster)
+                {
+                    <MudButton Color="Color.Primary" Disabled="_busy" OnClick="@(() => RetryAsync(payment.Id))">@L["contracts.retry_post", "Retry accounting entry"]</MudButton>
+                }
+            }
+            else if (payment.Status == PaymentStatus.Pending && !payment.IsReceipt && payment.CreatedAt > DateTime.UtcNow.AddMinutes(-20))
+            {
+                <MudText Typo="Typo.caption">@L["contracts.gateway_pending", "Awaiting gateway confirmation. If you cancelled, refresh after 20 minutes to try again."]</MudText>
+            }
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired] public AgencyContractDetail Detail { get; set; } = null!;
+    [Parameter] public int WebsiteId { get; set; }
+    [Parameter] public int MemberId { get; set; }
+    [Parameter] public bool IsMaster { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private ContractInvoice? _invoice;
+    private List<AgencyContractInstallmentDto> _available = [];
+    private int _installmentId, _accountId, _previewId;
+    private string? _preview;
+    private string _reference = "";
+    private IBrowserFile? _file;
+    private bool _busy, _unconfirmed;
+    private AgencyContractDetail? _loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(_loaded, Detail)) return;
+        _loaded = Detail;
+        _preview = null;
+        _file = null;
+        _reference = "";
+        _unconfirmed = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(Nav.ToAbsoluteUri(Nav.Uri).Query).ContainsKey("unconfirmed");
+        _invoice = await Billing.InvoiceAsync(Detail.AgencyContractID, WebsiteId, MemberId);
+        if (_invoice is null) return;
+        _available = Detail.Installments.Where(i => i.RemainingAmount > 0 && i.Status != (byte)AgencyInstallmentStatus.Waived
+            && !_invoice.Payments.Any(p => p.InstallmentId == i.AgencyContractInstallmentID && p.Status == PaymentStatus.Pending
+                && (p.IsReceipt || p.GatewayConfirmed || p.CreatedAt > DateTime.UtcNow.AddMinutes(-20)))).ToList();
+        _installmentId = _available.FirstOrDefault()?.AgencyContractInstallmentID ?? 0;
+        _accountId = _invoice.Accounts.FirstOrDefault()?.Id ?? 0;
+    }
+
+    private string Money(decimal amount) => $"{amount:#,0.##} {Detail.SaleCurrencyCode}";
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("window.print");
+    private void SelectReceipt(InputFileChangeEventArgs args)
+    {
+        _file = args.File.Size is > 0 and <= 5242880 ? args.File : null;
+        if (_file is null) Snackbar.Add(L["contracts.invalid_size", "Choose a file up to 5 MB."], Severity.Warning);
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        try { await action(); }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Invoice operation failed for contract {ContractId}", Detail.AgencyContractID);
+            Snackbar.Add(L["contracts.check_status", "Could not complete the request. Refresh to check payment status."], Severity.Error);
+        }
+        finally { _busy = false; }
+    }
+
+    private Task StartAsync(int gatewayId) => RunAsync(async () =>
+    {
+        var result = await Billing.StartAsync(WebsiteId, MemberId, _installmentId, gatewayId, Nav.ToAbsoluteUri("contract-payment/return").ToString());
+        if (result.Success && result.RedirectUrl is not null) Nav.NavigateTo(result.RedirectUrl, forceLoad: true);
+        else Snackbar.Add(result.Error, Severity.Error);
+    });
+
+    private Task SubmitAsync() => RunAsync(async () =>
+    {
+        if (_file is null) return;
+        await using var stream = _file.OpenReadStream(5242880);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        var result = await Billing.SubmitAsync(WebsiteId, MemberId, _installmentId, _accountId, _reference, buffer.ToArray());
+        if (!result.Success) Snackbar.Add(result.Error, Severity.Error);
+        else
+        {
+            Snackbar.Add(L["contracts.awaiting_review", "Receipt submitted for review."], Severity.Success);
+            await Changed.InvokeAsync();
+        }
+    });
+
+    private Task PreviewAsync(int id) => RunAsync(async () =>
+    {
+        var bytes = await Billing.ReceiptAsync(MemberId, id);
+        _preview = bytes is null ? null : "data:image/jpeg;base64," + Convert.ToBase64String(bytes);
+        _previewId = id;
+    });
+
+    private Task RetryAsync(int id) => RunAsync(async () =>
+    {
+        var result = await Billing.RetryPostingAsync(MemberId, id);
+        if (!result.Success) Snackbar.Add(result.Error, Severity.Error);
+        else await Changed.InvokeAsync();
+    });
+
+    private Task ReviewAsync(int id, bool approve) => RunAsync(async () =>
+    {
+        var result = await Billing.ReviewAsync(MemberId, id, approve);
+        if (!result.Success) Snackbar.Add(result.Error, Severity.Error);
+        else await Changed.InvokeAsync();
+    });
+}

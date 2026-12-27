@@ -28,6 +28,12 @@
             }
         </MudText>
     </MudStack>
+    @if (_isMaster && _detail is not null)
+    {
+        <MudButton Variant="Variant.Outlined" Href="@($"/finance/contracts/new?websiteId={_detail.ClientWebsiteID}")" StartIcon="@Icons.Material.Filled.Add">
+            @L["contracts.add_same_site", "New contract for this website"]
+        </MudButton>
+    }
     <MudButton Variant="Variant.Outlined" Href="/finance/contracts" StartIcon="@Icons.Material.Filled.ArrowBack">
         @L["back", "Back"]
     </MudButton>
@@ -144,7 +150,7 @@ else
                     <MudNumericField T="int" @bind-Value="_form.PaymentNoticeDays" Label="@L["contracts.payment_notice", "Payment notice (days)"]" Variant="Variant.Outlined" Min="1" Max="90" />
                 </MudItem>
                 <MudItem xs="12" md="2">
-                    <MudNumericField T="int" @bind-Value="_form.RenewalNoticeDays" Label="@L["contracts.renewal_notice", "End notice (days)"]" Variant="Variant.Outlined" Min="1" Max="365" />
+                    <MudText Typo="Typo.body2">@L["contracts.expiry_schedule", "Expiry alerts 30, 23, 16, 9, 2 and 1 days before expiry. Manager SMS on days 2 and 1."]</MudText>
                 </MudItem>
                 <MudItem xs="12" md="3">
                     <MudSwitch T="bool" @bind-Value="_form.ReportToTax" Color="Color.Primary" Label="@L["contracts.report_tax", "Report to tax"]" />
@@ -165,6 +171,12 @@ else
                 <MudNumericField T="int" @bind-Value="_monthlyCount" Label="@L["contracts.installment_count", "Monthly installments"]" Variant="Variant.Outlined" Min="1" Max="@Math.Max(1, MaxInstallments)" Style="max-width:220px" />
                 <MudButton Variant="Variant.Outlined" OnClick="GenerateMonthly">@L["contracts.generate", "Generate schedule"]</MudButton>
             </MudStack>
+            @if (_form.Installments.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mt-2">
+                    @L["contracts.upfront", "Without a schedule, the full amount is due on the start date."]
+                </MudText>
+            }
             <MudSimpleTable Dense="true" Hover="true" Class="mt-2">
                 <thead>
                     <tr>
@@ -195,7 +207,7 @@ else
                 </tbody>
             </MudSimpleTable>
             <MudText Typo="Typo.caption" Class="mt-1">
-                @L["contracts.installment_sum", "Principal total"]: @_form.Installments.Sum(i => i.Amount).ToString("0.##")
+                @L["contracts.installment_sum", "Principal total"]: @((_form.Installments.Count == 0 ? _form.SaleAmount : _form.Installments.Sum(i => i.Amount)).ToString("0.##"))
                 / @_form.SaleAmount.ToString("0.##")
                 @if (_form.ChargeInstallmentInterest && _form.Installments.Count > 1)
                 {
@@ -216,6 +228,11 @@ else
 
     @if (_detail is not null)
     {
+        @if (_detail.Status != (byte)AgencyContractStatus.Draft && _detail.Status != (byte)AgencyContractStatus.Cancelled)
+        {
+            <ContractInvoicePanel Detail="_detail" WebsiteId="_viewerWebsiteId" MemberId="_memberId"
+                                  IsMaster="_isMaster" Changed="LoadAsync" />
+        }
         <MudPaper Elevation="0" Class="app-card rounded-lg pa-4 mb-4">
             <MudStack Row="true" Spacing="2" Class="mb-3 flex-wrap">
                 <MudChip T="string" Color="Color.Primary">@L[$"contracts.kind.{_detail.Kind}", AgencyContractText.KindName(_detail.Kind)]</MudChip>
@@ -272,6 +289,11 @@ else
                 </MudAlert>
             }
 
+            @if (_isMaster && _detail.Status == (byte)AgencyContractStatus.Active && _detail.Installments.Any(i => i.RemainingAmount > 0))
+            {
+                <MudDatePicker @bind-Date="_paidOn" Label="@L["contracts.received_on", "Payment received on"]"
+                               MaxDate="DateTime.Today" Required="true" Variant="Variant.Outlined" Class="mb-3" />
+            }
             <MudSimpleTable Dense="true" Hover="true">
                 <thead>
                     <tr>
@@ -315,7 +337,7 @@ else
                                         <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
                                             <MudNumericField T="decimal" Value="PayAmount(row)" ValueChanged="@(v => _payments[row.AgencyContractInstallmentID] = v)"
                                                              Variant="Variant.Outlined" Margin="Margin.Dense" Min="0" Style="max-width:140px" />
-                                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy"
+                                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || _paidOn is null || PayAmount(row) <= 0)"
                                                        OnClick="@(() => PayAsync(row))">@L["contracts.pay", "Pay"]</MudButton>
                                             <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning" Disabled="_busy"
                                                        OnClick="@(() => WaiveAsync(row))">@L["contracts.waive", "Waive"]</MudButton>
@@ -332,6 +354,13 @@ else
             {
                 <MudPaper Elevation="0" Class="pa-3 mt-4" Outlined="true">
                     <MudText Typo="Typo.subtitle1">@L["contracts.renewal", "Next term"]</MudText>
+                    @if (_detail.Kind != (byte)AgencyContractKind.WebsiteBuild || _detail.RenewalPriceSet)
+                    {
+                        <MudText Typo="Typo.body2">
+                            @L["contracts.notice_start", "Expiry reminders start on"] @_detail.EndDate.AddDays(-AgencyContractSchedule.DefaultRenewalNoticeDays).ToString("yyyy-MM-dd")
+                            @L["contracts.expiry_schedule", "Expiry alerts 30, 23, 16, 9, 2 and 1 days before expiry. Manager SMS on days 2 and 1."]
+                        </MudText>
+                    }
                     <MudText Typo="Typo.body2" Class="mb-2">
                         @if (_detail.RenewalPriceSet)
                         {
@@ -340,7 +369,9 @@ else
                         }
                         else
                         {
-                            @L["contracts.renewal.missing", "From one month before the end, website 1 is reminded until this price is set. The client is not told the contract is ending until then. A fixed tariff fills this in on its own."]
+                            @(_detail.Kind == (byte)AgencyContractKind.WebsiteBuild
+                                ? L["contracts.build_once", "This is a one-time charge unless you set a renewal price."]
+                                : L["contracts.renewal.pending", "Both sites receive expiry notices even if the renewal price is pending. A fixed tariff can supply the price."])
                         }
                     </MudText>
                     <MudGrid Spacing="2">
@@ -422,6 +453,7 @@ else
     private DateTime? _start;
     private DateTime? _end;
     private DateTime? _supportEnd;
+    private DateTime? _paidOn = DateTime.Today;
     private decimal _costInSale;
     private bool _costInSaleSet;
     private int _monthlyCount = 11;
@@ -475,12 +507,15 @@ else
             _websites = (await WebsiteService.GetAllAsync()).Where(w => w.WebsiteID != AppConstants.MasterWebsiteId).OrderBy(w => w.TradeName).ToList();
             _currencies = await Currencies.GetAllAsync();
         }
-        await LoadAsync();
     }
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
 
     private async Task LoadAsync()
     {
         _loading = true;
+        _paidOn = DateTime.Today;
+        _payments.Clear();
         if (Id > 0)
         {
             _detail = await Contracts.GetAsync(Id, _viewerWebsiteId, _isMaster);
@@ -500,6 +535,9 @@ else
         }
         else if (_isMaster)
         {
+            _costInSaleSet = false;
+            _costInSale = 0;
+            _supportEnd = null;
             var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(Nav.Uri).Query);
             var websiteId = _websites.FirstOrDefault()?.WebsiteID ?? 0;
             if (query.TryGetValue("websiteId", out var raw) && int.TryParse(raw, out var parsed)
@@ -533,6 +571,8 @@ else
     {
         _form = new AgencyContractSaveRequest
         {
+            SettleCostOnActivate = _form is { SettleCostOnActivate: true } previous
+                && (previous.AgencyContractID == 0 || previous.AgencyContractID == detail.AgencyContractID),
             AgencyContractID = detail.AgencyContractID,
             ClientWebsiteID = detail.ClientWebsiteID,
             Kind = detail.Kind,
@@ -658,10 +698,11 @@ else
         }
         Snackbar.Add(L["contracts.draft_saved", "Draft saved."], Severity.Success);
         if (Id == 0)
+        {
             Nav.NavigateTo($"/finance/contracts/{result.AgencyContractId}");
+        }
         else
         {
-            Id = result.AgencyContractId;
             await LoadAsync();
         }
     }
@@ -685,12 +726,13 @@ else
     }
 
     private decimal PayAmount(AgencyContractInstallmentDto row) =>
-        _payments.TryGetValue(row.AgencyContractInstallmentID, out var amount) && amount > 0 ? amount : row.RemainingAmount;
+        _payments.TryGetValue(row.AgencyContractInstallmentID, out var amount) ? amount : row.RemainingAmount;
 
     private async Task PayAsync(AgencyContractInstallmentDto row)
     {
+        if (_busy || _paidOn is not DateTime paidOn) return;
         _busy = true;
-        var result = await Contracts.RecordPaymentAsync(row.AgencyContractInstallmentID, PayAmount(row), DateOnly.FromDateTime(DateTime.Today), null, _memberId);
+        var result = await Contracts.RecordPaymentAsync(row.AgencyContractInstallmentID, PayAmount(row), DateOnly.FromDateTime(paidOn), null, _memberId);
         _busy = false;
         if (!result.Success)
             Snackbar.Add(result.Error ?? L["save_failed", "Save failed"], Severity.Error);

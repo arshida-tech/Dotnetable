@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226094129_AddBaleSocialPublishing";
+    public override string LastMigrationId => "20261227141741_AgencyContractPayments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -389,6 +389,72 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex(new[] { "DueDate" }, "IX_AgencyContractInstallments_DueDate");
 
                 b.ToTable("AgencyContractInstallments");
+            });
+
+        modelBuilder.Entity("Dotnetable.Domain.Entities.AgencyContractPayment", b =>
+            {
+                b.Property<int>("AgencyContractPaymentID")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int");
+
+                b.Property<int>("AgencyContractInstallmentID")
+                    .HasColumnType("int");
+
+                b.Property<decimal>("Amount")
+                    .HasColumnType("decimal(18, 2)");
+
+                b.Property<string>("Authority")
+                    .HasMaxLength(256)
+                    .HasColumnType("varchar(256)");
+
+                b.Property<int?>("BankAccountID")
+                    .HasColumnType("int");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("datetime");
+
+                b.Property<int>("CreatedByMemberID")
+                    .HasColumnType("int");
+
+                b.Property<string>("CurrencyCode")
+                    .IsRequired()
+                    .HasMaxLength(3)
+                    .HasColumnType("varchar(3)");
+
+                b.Property<int?>("PaymentGatewayID")
+                    .HasColumnType("int");
+
+                b.Property<byte[]>("ReceiptJpeg")
+                    .HasColumnType("longblob");
+
+                b.Property<string>("Reference")
+                    .HasMaxLength(150)
+                    .HasColumnType("varchar(150)");
+
+                b.Property<Guid>("ReturnKey")
+                    .HasColumnType("char(36)");
+
+                b.Property<DateTime?>("ReviewedAt")
+                    .HasColumnType("datetime");
+
+                b.Property<int?>("ReviewedByMemberID")
+                    .HasColumnType("int");
+
+                b.Property<byte>("Status")
+                    .HasColumnType("tinyint unsigned");
+
+                b.HasKey("AgencyContractPaymentID");
+
+                b.HasIndex("AgencyContractInstallmentID");
+
+                b.HasIndex("BankAccountID");
+
+                b.HasIndex("PaymentGatewayID");
+
+                b.HasIndex("ReturnKey")
+                    .IsUnique();
+
+                b.ToTable("AgencyContractPayments");
             });
 
         modelBuilder.Entity("Dotnetable.Domain.Entities.AgencyContractReminder", b =>
@@ -11460,6 +11526,31 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("FK_AgencyContractInstallments_AgencyContracts");
 
                 b.Navigation("AgencyContract");
+            });
+
+        modelBuilder.Entity("Dotnetable.Domain.Entities.AgencyContractPayment", b =>
+            {
+                b.HasOne("Dotnetable.Domain.Entities.AgencyContractInstallment", "Installment")
+                    .WithMany()
+                    .HasForeignKey("AgencyContractInstallmentID")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Dotnetable.Domain.Entities.BankAccount", "BankAccount")
+                    .WithMany()
+                    .HasForeignKey("BankAccountID")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Dotnetable.Domain.Entities.PaymentGateway", "Gateway")
+                    .WithMany()
+                    .HasForeignKey("PaymentGatewayID")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.Navigation("BankAccount");
+
+                b.Navigation("Gateway");
+
+                b.Navigation("Installment");
             });
 
         modelBuilder.Entity("Dotnetable.Domain.Entities.AgencyContractReminder", b =>

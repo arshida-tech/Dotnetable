@@ -529,7 +529,7 @@ public sealed class SiteCreditService : ISiteCreditService
 
     private static string DraftKey(string challengeId) => "site-credit-grant:" + challengeId;
 
-    private static PaymentGatewayContext ToContext(PaymentGateway row) => new()
+    internal static PaymentGatewayContext ToContext(PaymentGateway row) => new()
     {
         PaymentGatewayID = row.PaymentGatewayID,
         WebsiteID = row.WebsiteID,

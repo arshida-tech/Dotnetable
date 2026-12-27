@@ -22,6 +22,7 @@ public sealed class AgencyContractService : IAgencyContractService
     private readonly IJournalService _journals;
     private readonly ICurrencyConversionService _currency;
     private readonly IAdminNotificationService _notifications;
+    private readonly ISmsSender _sms;
     private readonly ITaxService _tax;
     private readonly ILogger<AgencyContractService> _logger;
 
@@ -33,6 +34,7 @@ public sealed class AgencyContractService : IAgencyContractService
         IJournalService journals,
         ICurrencyConversionService currency,
         IAdminNotificationService notifications,
+        ISmsSender sms,
         ITaxService tax,
         ILogger<AgencyContractService> logger)
     {
@@ -43,6 +45,7 @@ public sealed class AgencyContractService : IAgencyContractService
         _journals = journals;
         _currency = currency;
         _notifications = notifications;
+        _sms = sms;
         _tax = tax;
         _logger = logger;
     }
@@ -63,7 +66,10 @@ public sealed class AgencyContractService : IAgencyContractService
             q = q.Where(c => c.Status == status);
 
         var attention = filter.Attention?.Trim().ToLowerInvariant();
-        if (attention == "ending")
+        if (attention == "receipts")
+            q = q.Where(c => context.AgencyContractPayments.Any(p => p.Installment.AgencyContractID == c.AgencyContractID
+                && p.BankAccountID != null && p.Status == (byte)PaymentStatus.Pending));
+        else if (attention == "ending")
         {
             var until = today.AddDays(30);
             q = q.Where(c => c.Status == (byte)AgencyContractStatus.Active && c.EndDate >= today && c.EndDate <= until);
@@ -117,7 +123,10 @@ public sealed class AgencyContractService : IAgencyContractService
         AgencyContractSaveRequest request, int memberId, CancellationToken ct = default)
     {
         await using var context = await _contextFactory.CreateDbContextAsync(ct);
-        var error = await ValidateSave(context, request, ct);
+        IReadOnlyList<AgencyInstallmentInput> installments = request.Installments.Count == 0
+            ? [new AgencyInstallmentInput { DueDate = request.StartDate, Amount = request.SaleAmount }]
+            : request.Installments;
+        var error = await ValidateSave(context, request, installments, ct);
         if (error is not null) return (false, error, 0);
 
         var (costInSale, rate, costError) = AgencyContractSchedule.ResolveCost(
@@ -127,12 +136,8 @@ public sealed class AgencyContractService : IAgencyContractService
         AgencyContract contract;
         if (request.AgencyContractID == 0)
         {
-            var year = request.StartDate.Year;
-            var seq = await context.AgencyContracts.CountAsync(c => c.ClientWebsiteID == request.ClientWebsiteID && c.StartDate.Year == year, ct) + 1;
             contract = new AgencyContract
             {
-                ClientWebsiteID = request.ClientWebsiteID,
-                ContractNumber = $"AC-{request.ClientWebsiteID}-{year}-{seq:D4}",
                 Status = (byte)AgencyContractStatus.Draft,
                 CreatedByMemberID = memberId > 0 ? memberId : null,
                 CreatedAt = DateTime.UtcNow,
@@ -150,9 +155,14 @@ public sealed class AgencyContractService : IAgencyContractService
             contract.Installments.Clear();
         }
 
+        if (contract.ClientWebsiteID != request.ClientWebsiteID || contract.StartDate.Year != request.StartDate.Year)
+        {
+            contract.ClientWebsiteID = request.ClientWebsiteID;
+            contract.ContractNumber = await NextNumberAsync(context, request.ClientWebsiteID, request.StartDate.Year, ct);
+        }
         Apply(contract, request, costInSale, rate);
         var priced = AgencyContractSchedule.ApplyFinancing(
-            request.Installments.Select(i => (i.DueDate, i.Amount)).ToList(),
+            installments.Select(i => (i.DueDate, i.Amount)).ToList(),
             request.ChargeInstallmentInterest,
             AgencyContractSchedule.DefaultInterestRate);
         contract.ChargeInstallmentInterest = request.ChargeInstallmentInterest;
@@ -160,7 +170,7 @@ public sealed class AgencyContractService : IAgencyContractService
             ? AgencyContractSchedule.DefaultInterestRate
             : 0m;
         contract.FinancingAmount = priced.Sum(r => r.Interest);
-        var notes = request.Installments.OrderBy(i => i.DueDate).Select(i => Clean(i.Note, 500)).ToList();
+        var notes = installments.OrderBy(i => i.DueDate).Select(i => Clean(i.Note, 500)).ToList();
         var sequence = 1;
         for (var i = 0; i < priced.Count; i++)
         {
@@ -250,6 +260,17 @@ public sealed class AgencyContractService : IAgencyContractService
             await context.SaveChangesAsync(ct);
         }
 
+        try
+        {
+            await _notifications.NotifySiteAdminsAsync(contract.ClientWebsiteID, AdminNotificationType.AgencyContractPayment,
+                $"Invoice {contract.ContractNumber}", $"{contract.Title} · {contract.Installments.Sum(i => i.Amount):0.##} {contract.SaleCurrencyCode}",
+                $"/finance/contracts/{contract.AgencyContractID}", contract.AgencyContractID, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Invoice notification failed for {Contract}", contract.ContractNumber);
+        }
+
         if (settleCost && contract.CostInSaleCurrency > 0)
         {
             var cost = await SettleCostAsync(contract.AgencyContractID, contract.StartDate, memberId, ct);
@@ -271,6 +292,8 @@ public sealed class AgencyContractService : IAgencyContractService
         if (contract.Status == (byte)AgencyContractStatus.Renewed) return (false, "A renewed contract stays on the books. The next term is a separate contract.");
         if (contract.Installments.Any(i => i.PaidAmount > 0))
             return (false, "This contract already has payments. Waive the remainder or leave it active.");
+        if (await ContractBillingService.PendingPayments(context).AnyAsync(p => p.Installment.AgencyContractID == agencyContractId, ct))
+            return (false, "Resolve pending payments before cancelling.");
 
         if (contract.Status == (byte)AgencyContractStatus.Active)
         {
@@ -299,13 +322,17 @@ public sealed class AgencyContractService : IAgencyContractService
         amount = Math.Round(amount, 2, MidpointRounding.AwayFromZero);
         if (amount <= 0) return (false, "Enter the amount received.");
 
-        await using var context = await _contextFactory.CreateDbContextAsync(ct);
+        await using var lease = await DbLease.OpenAsync(_contextFactory, ct);
+        var context = lease.Context;
         var row = await context.AgencyContractInstallments.Include(i => i.AgencyContract).ThenInclude(c => c.ClientWebsite)
             .FirstOrDefaultAsync(i => i.AgencyContractInstallmentID == installmentId, ct);
         if (row is null) return (false, "Installment not found.");
         var contract = row.AgencyContract;
         if (contract.Status != (byte)AgencyContractStatus.Active) return (false, "Payments are recorded on active contracts.");
         if (row.Status == (byte)AgencyInstallmentStatus.Waived) return (false, "This installment was waived.");
+        if (AmbientDbContext.Current is null && await ContractBillingService.PendingPayments(context)
+                .AnyAsync(p => p.AgencyContractInstallmentID == installmentId, ct))
+            return (false, "Review the receipt or wait for the pending online payment before recording another payment.");
         var remaining = row.Amount - row.PaidAmount;
         if (amount > remaining + 0.009m) return (false, "That is more than the remaining installment.");
 
@@ -320,7 +347,7 @@ public sealed class AgencyContractService : IAgencyContractService
         if (posted is not null) return (false, posted);
 
         row.PaidAmount = Math.Round(row.PaidAmount + amount, 2, MidpointRounding.AwayFromZero);
-        row.PaidAt = DateTime.UtcNow;
+        row.PaidAt = paidOn.ToDateTime(TimeOnly.MinValue);
         row.Status = row.PaidAmount + 0.009m >= row.Amount
             ? (byte)AgencyInstallmentStatus.Paid
             : (byte)AgencyInstallmentStatus.Partial;
@@ -341,6 +368,8 @@ public sealed class AgencyContractService : IAgencyContractService
         if (row is null) return (false, "Installment not found.");
         var contract = row.AgencyContract;
         if (contract.Status != (byte)AgencyContractStatus.Active) return (false, "Only an active contract can waive an installment.");
+        if (await ContractBillingService.PendingPayments(context).AnyAsync(p => p.AgencyContractInstallmentID == installmentId, ct))
+            return (false, "Resolve the pending payment first.");
         var remaining = Math.Round(row.Amount - row.PaidAmount, 2, MidpointRounding.AwayFromZero);
         if (remaining <= 0) return (false, "Nothing left to waive.");
 
@@ -433,8 +462,6 @@ public sealed class AgencyContractService : IAgencyContractService
         var site = SiteLabel(contract.ClientWebsite);
         var url = $"/finance/contracts/{contract.AgencyContractID}";
         var paymentNotice = contract.PaymentNoticeDays <= 0 ? AgencyContractSchedule.DefaultPaymentNoticeDays : contract.PaymentNoticeDays;
-        var renewalNotice = contract.RenewalNoticeDays <= 0 ? AgencyContractSchedule.DefaultRenewalNoticeDays : contract.RenewalNoticeDays;
-
         foreach (var row in contract.Installments.Where(i =>
                      i.Status == (byte)AgencyInstallmentStatus.Open || i.Status == (byte)AgencyInstallmentStatus.Partial))
         {
@@ -442,88 +469,139 @@ public sealed class AgencyContractService : IAgencyContractService
             var remaining = row.Amount - row.PaidAmount;
             if (remaining <= 0) continue;
             var inWindow = days >= 0 && days <= paymentNotice;
-            await SendEveryOtherDayAsync(context, contract, row.AgencyContractInstallmentID, AgencyReminderKind.PaymentDue,
-                inWindow, today, includeClient: true,
+            if (!AgencyContractSchedule.DueForEveryOtherDay(inWindow, today,
+                    LastSentOn(contract, row.AgencyContractInstallmentID, AgencyReminderKind.PaymentDue))) continue;
+            await SendReminderAsync(context, contract, row.AgencyContractInstallmentID, AgencyReminderKind.PaymentDue,
+                today,
                 days == 0 ? $"Payment due today — {site}" : $"Payment due — {site}",
                 $"{AgencyContractText.KindName(contract.Kind)} {contract.ContractNumber} for {site}: installment {row.Sequence} of {remaining:0.##} {contract.SaleCurrencyCode} is due on {row.DueDate:yyyy-MM-dd} ({days} days).",
                 url, AdminNotificationType.AgencyContractPayment, ct);
         }
 
         var endDays = contract.EndDate.DayNumber - today.DayNumber;
-        if (contract.RenewalPriceSetAt is null && endDays <= renewalNotice)
+        var expiring = AgencyContractSchedule.IsExpiryNoticeDay(endDays)
+            && (contract.Kind != (byte)AgencyContractKind.WebsiteBuild || contract.RenewalPriceSetAt is not null);
+        if (expiring)
         {
-            if (await TryApplyFixedTariffAsync(context, contract, ct))
-            {
-                await SendEveryOtherDayAsync(context, contract, null, AgencyReminderKind.PriceUpdate,
-                    inWindow: true, today, includeClient: false,
-                    $"Renewal price applied — {site}",
-                    $"A fixed price was applied to {contract.ContractNumber} for {site}: {contract.RenewalSaleAmount:0.##} {contract.RenewalSaleCurrencyCode}. Client expiry notices use this price.",
-                    url, AdminNotificationType.AgencyContractPrice, ct);
-            }
+            if (contract.RenewalPriceSetAt is null)
+                await TryApplyFixedTariffAsync(context, contract, ct);
+
+            var price = contract.RenewalPriceSetAt is not null
+                ? $"Renewal payment: {contract.RenewalSaleAmount:0.##} {contract.RenewalSaleCurrencyCode}."
+                : "Please contact the agency to arrange renewal and payment.";
+            await SendReminderAsync(context, contract, null, AgencyReminderKind.ContractExpiring, today,
+                $"Contract ending — {site}",
+                $"{AgencyContractText.KindName(contract.Kind)} {contract.ContractNumber} for {site} ends on {contract.EndDate:yyyy-MM-dd} ({endDays} days). {price}",
+                url, AdminNotificationType.AgencyContractExpiring, ct);
+            if (AgencyContractSchedule.IsExpirySmsDay(endDays))
+                await SendExpirySmsAsync(context, contract, AgencyReminderKind.ContractExpirySms, today, endDays, ct);
         }
 
-        if (contract.RenewalPriceSetAt is null && endDays <= renewalNotice)
-        {
-            await SendEveryOtherDayAsync(context, contract, null, AgencyReminderKind.PriceUpdate,
-                inWindow: true, today, includeClient: false,
-                $"Set the renewal price — {site}",
-                $"{AgencyContractText.KindName(contract.Kind)} {contract.ContractNumber} for {site} ends on {contract.EndDate:yyyy-MM-dd}. Set the next price before the client is told the contract is ending. There is no fixed price for this contract.",
-                url, AdminNotificationType.AgencyContractPrice, ct);
-        }
-
-        var priceReady = contract.RenewalPriceSetAt is not null;
-        await SendEveryOtherDayAsync(context, contract, null, AgencyReminderKind.ContractExpiring,
-            priceReady && endDays >= 0 && endDays <= paymentNotice, today, includeClient: true,
-            endDays == 0 ? $"Contract ends today — {site}" : $"Contract ending — {site}",
-            $"{AgencyContractText.KindName(contract.Kind)} {contract.ContractNumber} for {site} ends on {contract.EndDate:yyyy-MM-dd} ({endDays} days). Next term: {contract.RenewalSaleAmount:0.##} {contract.RenewalSaleCurrencyCode}.",
-            url, AdminNotificationType.AgencyContractExpiring, ct);
-
-        if (contract.IncludeSupport && contract.SupportEndDate is DateOnly supportEnd)
+        if (contract.IncludeSupport && contract.SupportEndDate is DateOnly supportEnd
+            && (!expiring || supportEnd != contract.EndDate))
         {
             var supportDays = supportEnd.DayNumber - today.DayNumber;
-            await SendEveryOtherDayAsync(context, contract, null, AgencyReminderKind.SupportExpiring,
-                supportDays >= 0 && supportDays <= paymentNotice, today, includeClient: true,
+            if (!AgencyContractSchedule.IsExpiryNoticeDay(supportDays)) return;
+            await SendReminderAsync(context, contract, null, AgencyReminderKind.SupportExpiring, today,
                 $"Support ending — {site}",
                 $"Included support on {contract.ContractNumber} for {site} ends on {supportEnd:yyyy-MM-dd} ({supportDays} days).",
                 url, AdminNotificationType.AgencyContractExpiring, ct);
+            if (AgencyContractSchedule.IsExpirySmsDay(supportDays))
+                await SendExpirySmsAsync(context, contract, AgencyReminderKind.SupportExpirySms, today, supportDays, ct);
         }
     }
 
-    private async Task SendEveryOtherDayAsync(
-        AppDbContext context, AgencyContract contract, int? installmentId, AgencyReminderKind kind,
-        bool inWindow, DateOnly today, bool includeClient,
-        string title, string message, string url, AdminNotificationType type, CancellationToken ct)
+    private static async Task<AgencyContractReminder?> ClaimReminderAsync(
+        AppDbContext context, AgencyContract contract, int installmentKey, AgencyReminderKind kind,
+        DateOnly today, CancellationToken ct)
     {
-        var installmentKey = installmentId ?? 0;
-        var last = LastSentOn(contract, installmentKey, kind);
-        if (!AgencyContractSchedule.DueForEveryOtherDay(inWindow, today, last)) return;
-        if (contract.Reminders.Any(r =>
-                r.AgencyContractInstallmentID == installmentKey && r.Kind == (byte)kind && r.ThresholdDays == today.DayNumber))
-            return;
+        if (contract.Reminders.Any(r => r.AgencyContractInstallmentID == installmentKey
+                && r.Kind == (byte)kind && r.ThresholdDays == today.DayNumber))
+            return null;
 
-        contract.Reminders.Add(new AgencyContractReminder
+        // A renewal may have completed while the hourly sweep was processing another site.
+        if (!await context.AgencyContracts.AnyAsync(c => c.AgencyContractID == contract.AgencyContractID
+                && c.Status == (byte)AgencyContractStatus.Active
+                && !context.AgencyContracts.Any(n => n.RenewedFromContractID == c.AgencyContractID
+                    && n.Status != (byte)AgencyContractStatus.Draft && n.Status != (byte)AgencyContractStatus.Cancelled), ct))
+            return null;
+
+        var reminder = new AgencyContractReminder
         {
             AgencyContractID = contract.AgencyContractID,
             AgencyContractInstallmentID = installmentKey,
             Kind = (byte)kind,
             ThresholdDays = today.DayNumber,
             SentAt = DateTime.UtcNow,
-        });
-        await context.SaveChangesAsync(ct);
+        };
+        context.AgencyContractReminders.Add(reminder);
+        try
+        {
+            await context.SaveChangesAsync(ct);
+            return reminder;
+        }
+        catch (DbUpdateException)
+        {
+            context.Entry(reminder).State = EntityState.Detached;
+            if (await context.AgencyContractReminders.AnyAsync(r => r.AgencyContractID == contract.AgencyContractID
+                    && r.AgencyContractInstallmentID == installmentKey && r.Kind == (byte)kind
+                    && r.ThresholdDays == today.DayNumber, ct))
+                return null;
+            throw;
+        }
+    }
+
+    private async Task SendExpirySmsAsync(AppDbContext context, AgencyContract contract, AgencyReminderKind kind,
+        DateOnly today, int daysLeft, CancellationToken ct)
+    {
+        var site = contract.ClientWebsite;
+        var mobile = PhoneCountryCodes.Normalize(site.Mobile);
+        if (mobile is null || contract.Reminders.Any(r => r.Kind == (byte)kind && r.ThresholdDays == today.DayNumber))
+            return;
+
+        var prefixes = await context.Countries.AsNoTracking().Select(c => c.PhonePerfix).ToListAsync(ct);
+        var taxPrefix = site.TaxCountryID is int countryId
+            ? await context.Countries.Where(c => c.CountryID == countryId).Select(c => c.PhonePerfix).FirstOrDefaultAsync(ct)
+            : null;
+        var code = PhoneCountryCodes.FromWebsiteMobile(mobile, prefixes, taxPrefix) ?? "";
+        var service = kind == AgencyReminderKind.SupportExpirySms ? "پشتیبانی" : contract.Title;
+        var when = daysLeft == 1 ? "فردا" : "۲ روز دیگر";
+        var message = $"مدیر گرامی {site.WebsiteAddress}، {service} {when} منقضی می‌شود. لطفاً برای تمدید و پرداخت اقدام کنید.";
+        var claim = await ClaimReminderAsync(context, contract, 0, kind, today, ct);
+        if (claim is null) return;
+        if (!await _sms.SendAsync(AppConstants.MasterWebsiteId, code, mobile, message, ct))
+        {
+            // A confirmed failure can be retried on the next sweep without repeating the panel alert.
+            context.AgencyContractReminders.Remove(claim);
+            await context.SaveChangesAsync(ct);
+        }
+    }
+
+    private async Task SendReminderAsync(
+        AppDbContext context, AgencyContract contract, int? installmentId, AgencyReminderKind kind,
+        DateOnly today, string title, string message, string url, AdminNotificationType type, CancellationToken ct)
+    {
+        if (await ClaimReminderAsync(context, contract, installmentId ?? 0, kind, today, ct) is null) return;
 
         try
         {
-            if (includeClient)
-            {
-                await _notifications.NotifySiteAdminsAsync(
-                    contract.ClientWebsiteID, type, title, message, url, contract.AgencyContractID, ct);
-            }
+            await _notifications.NotifySiteAdminsAsync(
+                contract.ClientWebsiteID, type, title, message, url, contract.AgencyContractID, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Failed to deliver client reminder {Contract} {Kind}", contract.ContractNumber, kind);
+        }
+        try
+        {
             await _notifications.NotifyRoleAsync(
                 AppConstants.MasterWebsiteId,
                 [RoleKeys.AccountingView, RoleKeys.PaymentsView],
-                type, title, message, url, contract.AgencyContractID, ct);
+                type, title, kind == AgencyReminderKind.ContractExpiring && contract.RenewalPriceSetAt is null
+                    ? $"Set the renewal price for {contract.ContractNumber}. {title} on {contract.EndDate:yyyy-MM-dd}."
+                    : message, url, contract.AgencyContractID, ct);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Failed to deliver agency contract reminder {Contract} {Kind}", contract.ContractNumber, kind);
         }
@@ -688,8 +766,9 @@ public sealed class AgencyContractService : IAgencyContractService
         }
     }
 
-    private static async Task<string?> RequireOpenPeriod(AppDbContext context, DateOnly date, CancellationToken ct)
+    private async Task<string?> RequireOpenPeriod(AppDbContext context, DateOnly date, CancellationToken ct)
     {
+        await _coa.EnsurePeriodForDateAsync(AppConstants.MasterWebsiteId, date, ct);
         var period = await context.FiscalPeriods.AsNoTracking()
             .Where(p => p.WebsiteID == AppConstants.MasterWebsiteId && p.PeriodFrom <= date && p.PeriodTo >= date)
             .OrderByDescending(p => p.PeriodFrom)
@@ -701,7 +780,8 @@ public sealed class AgencyContractService : IAgencyContractService
         return null;
     }
 
-    private static async Task<string?> ValidateSave(AppDbContext context, AgencyContractSaveRequest request, CancellationToken ct)
+    private static async Task<string?> ValidateSave(AppDbContext context, AgencyContractSaveRequest request,
+        IReadOnlyList<AgencyInstallmentInput> installments, CancellationToken ct)
     {
         if (request.ClientWebsiteID == AppConstants.MasterWebsiteId)
             return "Register the client website first. Contracts are for sites other than website 1.";
@@ -723,8 +803,19 @@ public sealed class AgencyContractService : IAgencyContractService
         if (request.IncludeSupport && request.SupportEndDate is DateOnly support
             && (support <= request.StartDate || support > request.EndDate))
             return "Support must end after the start and on or before the contract end.";
-        var rows = request.Installments.Select(i => (i.DueDate, i.Amount)).ToList();
+        var rows = installments.Select(i => (i.DueDate, i.Amount)).ToList();
         return AgencyContractSchedule.Validate(request.StartDate, request.EndDate, rows, request.SaleAmount);
+    }
+
+    private static async Task<string> NextNumberAsync(AppDbContext context, int siteId, int year, CancellationToken ct)
+    {
+        // A failed renewal may leave a gap, and older drafts may have changed year.
+        var prefix = $"AC-{siteId}-{year}-";
+        var numbers = await context.AgencyContracts.Where(c => c.ContractNumber.StartsWith(prefix))
+            .Select(c => c.ContractNumber).ToListAsync(ct);
+        var last = numbers.Select(n => int.TryParse(n.AsSpan(prefix.Length), out var value) ? value : 0)
+            .DefaultIfEmpty().Max();
+        return $"{prefix}{last + 1:D4}";
     }
 
     private static void Apply(AgencyContract contract, AgencyContractSaveRequest request, decimal costInSale, decimal rate)
@@ -741,7 +832,8 @@ public sealed class AgencyContractService : IAgencyContractService
         contract.CostInSaleCurrency = costInSale;
         contract.IncludeSupport = request.Kind == (byte)AgencyContractKind.WebsiteBuild && request.IncludeSupport;
         contract.SupportEndDate = contract.IncludeSupport ? request.SupportEndDate ?? request.EndDate : null;
-        contract.TermYears = request.TermYears is 1 or 5 ? request.TermYears : null;
+        contract.TermYears = request.TermYears is 1 or 5 ? request.TermYears
+            : request.StartDate.AddYears(1) == request.EndDate ? (byte)1 : null;
         contract.DomainName = Clean(request.DomainName, 253);
         contract.ExternalReference = Clean(request.ExternalReference, 100);
         contract.Notes = Clean(request.Notes, 2000);
@@ -794,6 +886,8 @@ public sealed class AgencyContractService : IAgencyContractService
             return (false, "This contract is already renewed.", 0);
         if (contract.Status != (byte)AgencyContractStatus.Active)
             return (false, "Renew an active contract.", 0);
+        if (contract.Installments.Any(i => i.Status is (byte)AgencyInstallmentStatus.Open or (byte)AgencyInstallmentStatus.Partial))
+            return (false, "Settle the current invoice before renewing.", 0);
         if (contract.RenewalPriceSetAt is null || contract.RenewalSaleAmount is not > 0)
             return (false, "Set the next price before renewing.", 0);
 
@@ -1158,17 +1252,17 @@ public sealed class AgencyContractService : IAgencyContractService
             costAmount, costCurrency, saleCurrency, contract.FxRateToSale, explicitCost);
         if (costError is not null) return (0, costError);
 
-        var count = Math.Min(Math.Max(1, contract.Installments.Count), AgencyContractSchedule.MaxMonthlyInstallments(newStart, newEnd));
+        var upfront = contract.Installments.Count == 1 && contract.Installments.Single().DueDate == contract.StartDate;
+        var count = upfront ? 1 : Math.Min(Math.Max(1, contract.Installments.Count), AgencyContractSchedule.MaxMonthlyInstallments(newStart, newEnd));
         if (count < 1) return (0, "The renewed term is too short for a payment before the end date.");
-        var monthly = AgencyContractSchedule.BuildMonthly(newStart, newEnd, count, contract.RenewalSaleAmount!.Value);
+        var monthly = upfront
+            ? new[] { (Due: newStart, Amount: contract.RenewalSaleAmount!.Value) }
+            : AgencyContractSchedule.BuildMonthly(newStart, newEnd, count, contract.RenewalSaleAmount!.Value);
         var priced = AgencyContractSchedule.ApplyFinancing(
             monthly.Select(r => (r.Due, r.Amount)).ToList(),
             contract.ChargeInstallmentInterest,
             AgencyContractSchedule.DefaultInterestRate);
 
-        var year = newStart.Year;
-        var seq = await context.AgencyContracts.CountAsync(
-            c => c.ClientWebsiteID == contract.ClientWebsiteID && c.StartDate.Year == year, ct) + 1;
         DateOnly? support = null;
         if (contract.IncludeSupport && contract.SupportEndDate is DateOnly supportEnd)
         {
@@ -1180,7 +1274,7 @@ public sealed class AgencyContractService : IAgencyContractService
         var successor = new AgencyContract
         {
             ClientWebsiteID = contract.ClientWebsiteID,
-            ContractNumber = $"AC-{contract.ClientWebsiteID}-{year}-{seq:D4}",
+            ContractNumber = await NextNumberAsync(context, contract.ClientWebsiteID, newStart.Year, ct),
             Kind = contract.Kind,
             Title = contract.Title,
             Status = (byte)AgencyContractStatus.Draft,

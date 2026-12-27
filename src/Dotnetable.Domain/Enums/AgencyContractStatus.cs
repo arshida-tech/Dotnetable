@@ -26,4 +26,6 @@ public enum AgencyReminderKind : byte
     SupportExpiring = 3,
     /// <summary>Website 1 only: the renewal price still has to be set.</summary>
     PriceUpdate = 4,
+    ContractExpirySms = 5,
+    SupportExpirySms = 6,
 }

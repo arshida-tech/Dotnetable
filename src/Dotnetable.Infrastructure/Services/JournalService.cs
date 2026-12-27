@@ -52,7 +52,8 @@ public class JournalService : IJournalService
         bool reportToTax, IReadOnlyList<JournalLineDto> lines, int? memberId,
         string? sourceType = null, string? sourceKey = null, CancellationToken ct = default)
     {
-        await using var _context = await _contextFactory.CreateDbContextAsync(ct);
+        await using var lease = await DbLease.OpenAsync(_contextFactory, ct);
+        var _context = lease.Context;
 
         var (ok, err) = ValidateLines(lines);
         if (!ok) return (false, err, null);
@@ -152,7 +153,8 @@ public class JournalService : IJournalService
 
     public async Task<(bool Success, string? Error)> PostAsync(int journalEntryId, int? memberId, CancellationToken ct = default)
     {
-        await using var _context = await _contextFactory.CreateDbContextAsync(ct);
+        await using var lease = await DbLease.OpenAsync(_contextFactory, ct);
+        var _context = lease.Context;
 
         var entry = await _context.JournalEntries
             .Include(j => j.JournalEntryLines)

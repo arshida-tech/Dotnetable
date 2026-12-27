@@ -10,6 +10,9 @@ public static class AgencyContractSchedule
     public const int DefaultPaymentNoticeDays = 7;
     public const int DefaultRenewalNoticeDays = 30;
 
+    public static bool IsExpiryNoticeDay(int daysLeft) => daysLeft is 30 or 23 or 16 or 9 or 2 or 1;
+    public static bool IsExpirySmsDay(int daysLeft) => daysLeft is 2 or 1;
+
     /// <summary>Financing added to each installment: this rate times the principal still unpaid before that installment.</summary>
     public const decimal DefaultInterestRate = 0.03m;
 

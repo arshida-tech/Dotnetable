@@ -23,6 +23,7 @@ public partial class AppDbContext : DbContext
     public virtual DbSet<AgencyContractInstallment> AgencyContractInstallments { get; set; }
 
     public virtual DbSet<AgencyContractReminder> AgencyContractReminders { get; set; }
+    public DbSet<AgencyContractPayment> AgencyContractPayments => Set<AgencyContractPayment>();
 
     public virtual DbSet<AgencyContractTariff> AgencyContractTariffs { get; set; }
 
@@ -530,6 +531,22 @@ public partial class AppDbContext : DbContext
                 .HasForeignKey(d => d.AgencyContractID)
                 .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("FK_AgencyContractInstallments_AgencyContracts");
+        });
+
+        modelBuilder.Entity<AgencyContractPayment>(entity =>
+        {
+            entity.ToTable("AgencyContractPayments");
+            entity.HasIndex(p => p.ReturnKey).IsUnique();
+            entity.Property(p => p.Amount).HasColumnType("decimal(18, 2)");
+            entity.Property(p => p.CurrencyCode).HasMaxLength(3);
+            entity.Property(p => p.Authority).HasMaxLength(256);
+            entity.Property(p => p.Reference).HasMaxLength(150);
+            var timestamp = activeProvider == "Npgsql.EntityFrameworkCore.PostgreSQL" ? "timestamp with time zone" : "datetime";
+            entity.Property(p => p.CreatedAt).HasColumnType(timestamp);
+            entity.Property(p => p.ReviewedAt).HasColumnType(timestamp);
+            entity.HasOne(p => p.Installment).WithMany().HasForeignKey(p => p.AgencyContractInstallmentID).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(p => p.Gateway).WithMany().HasForeignKey(p => p.PaymentGatewayID).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(p => p.BankAccount).WithMany().HasForeignKey(p => p.BankAccountID).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AgencyContractReminder>(entity =>

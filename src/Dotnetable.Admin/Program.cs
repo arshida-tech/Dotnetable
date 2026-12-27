@@ -182,6 +182,28 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
+// The PSP may return by GET or POST without the admin cookie. The opaque key selects
+// a saved authority. Only the server-to-server verification can settle the invoice.
+app.MapMethods("/contract-payment/return/{key:guid}", ["GET", "POST"],
+    async (Guid key, HttpContext http, IContractBillingService billing, ILoggerFactory logs) =>
+    {
+        var request = http.Request;
+        var status = request.Query["Status"].ToString();
+        if (request.HasFormContentType && request.ContentLength is > 0 and <= 32768)
+            status = (await request.ReadFormAsync())["Status"].ToString();
+        try
+        {
+            var result = await billing.VerifyAsync(key, status);
+            if (result.ContractId > 0)
+                return Results.LocalRedirect($"/finance/contracts/{result.ContractId}" + (result.Success ? "" : "?unconfirmed=1"));
+        }
+        catch (Exception ex)
+        {
+            logs.CreateLogger("ContractBilling").LogError(ex, "Unable to verify contract payment");
+        }
+        return Results.LocalRedirect("/finance/contracts");
+    }).AllowAnonymous();
+
 // Theme package screenshots (WordPress-style). Files live under Themes:RootPath.
 app.MapGet("/theme-files/{websiteId:int}/{slug}/screenshot", async (
     int websiteId,
