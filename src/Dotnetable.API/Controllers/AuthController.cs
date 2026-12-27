@@ -1,3 +1,5 @@
+using Dotnetable.Infrastructure.Services;
+using static Dotnetable.Infrastructure.Services.EhrazinoService;
 using System.ComponentModel.DataAnnotations;
 using Dotnetable.API.Auth;
 using Dotnetable.Application.Authorization;
@@ -415,6 +417,50 @@ public class AuthController : BaseController
         [Required, StringLength(20)] public string Cellphone { get; set; } = "";
         public string? CaptchaToken { get; set; }
         public string? CaptchaAnswer { get; set; }
+    }
+
+    public sealed class IdentityBody : ICaptchaProtectedRequest
+    {
+        [StringLength(8)] public string? Otp { get; set; }
+        public string? CaptchaToken { get; set; }
+        public string? CaptchaAnswer { get; set; }
+    }
+
+    [HttpGet("profile/identity")]
+    [Authorize(Policy = RoleKeys.ClientProfile)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public Task<IActionResult> IdentityStatus([FromServices] EhrazinoService service, CancellationToken ct)
+        => IdentityResult(service, null, ct);
+
+    [HttpPost("profile/identity")]
+    [Authorize(Policy = RoleKeys.ClientProfile)]
+    [EnableRateLimiting(RateLimiting.OtpPolicy)]
+    public Task<IActionResult> VerifyIdentity([FromServices] EhrazinoService service, [FromBody] IdentityBody body, CancellationToken ct)
+        => IdentityResult(service, body, ct);
+
+    private async Task<IActionResult> IdentityResult(EhrazinoService service, IdentityBody? body, CancellationToken ct)
+    {
+        if (await ResolveWebsiteAsync(ct) is not { } site || !OwnsWebsite(site)) return Forbid();
+        if (body is { Otp: null } && !await VerifyCaptchaAsync(site.WebsiteID, body, ct))
+            return BadRequest(new { message = "Captcha verification failed." });
+        try
+        {
+            var result = await service.CheckAsync(site.WebsiteID, CurrentClientId, body == null, body?.Otp, ct);
+            return result switch
+            {
+                Result.Disabled => NotFound(),
+                Result.Invalid => BadRequest(new { verified = false }),
+                Result.Limited => StatusCode(429),
+                Result.Unavailable => StatusCode(503),
+                _ => Ok(new { verified = result == Result.Verified, otpSent = result == Result.Sent })
+            };
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or
+            OperationCanceledException or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException or
+            System.Security.Cryptography.CryptographicException or FormatException)
+        {
+            return StatusCode(503);
+        }
     }
 
     [HttpGet("profile")]

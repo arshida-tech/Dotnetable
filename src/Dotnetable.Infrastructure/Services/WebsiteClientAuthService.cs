@@ -550,7 +550,7 @@ public class WebsiteClientAuthService : IWebsiteClientAuthService
                  (c.Email == needle || (c.Cellphone != null && keys.Contains(c.Cellphone))), ct);
     }
 
-    private static string? CanonicalMobile(string? raw)
+    internal static string? CanonicalMobile(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
             return null;
