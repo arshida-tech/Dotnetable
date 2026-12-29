@@ -9,13 +9,15 @@ public class TelegramBotClient : ITelegramBot
     private readonly HttpClient _http;
     private readonly string _apiRoot;
     private readonly bool _supportsLinkPreviewOptions;
+    private readonly bool _useHtml;
     private readonly string _serviceName;
 
-    public TelegramBotClient(HttpClient http, string apiRoot = "https://api.telegram.org", bool supportsLinkPreviewOptions = true)
+    public TelegramBotClient(HttpClient http, string apiRoot = "https://api.telegram.org", bool supportsLinkPreviewOptions = true, bool useHtml = true)
     {
         _http = http;
         _apiRoot = apiRoot.TrimEnd('/');
         _supportsLinkPreviewOptions = supportsLinkPreviewOptions;
+        _useHtml = useHtml;
         _serviceName = apiRoot.Contains("bale.ai", StringComparison.OrdinalIgnoreCase) ? "Bale" : "Telegram";
         _http.Timeout = TimeSpan.FromMinutes(3);
     }
@@ -39,8 +41,8 @@ public class TelegramBotClient : ITelegramBot
         {
             ["chat_id"] = chatId,
             ["text"] = text,
-            ["parse_mode"] = "HTML",
         };
+        if (_useHtml) fields["parse_mode"] = "HTML";
         if (_supportsLinkPreviewOptions && !string.IsNullOrWhiteSpace(previewUrl))
         {
             fields["link_preview_options"] = JsonSerializer.Serialize(new
@@ -79,7 +81,7 @@ public class TelegramBotClient : ITelegramBot
             if (i == 0 && !string.IsNullOrWhiteSpace(caption))
             {
                 entry["caption"] = caption;
-                entry["parse_mode"] = "HTML";
+                if (_useHtml) entry["parse_mode"] = "HTML";
             }
             media.Add(entry);
             var file = new ByteArrayContent(item.Bytes);
@@ -99,7 +101,7 @@ public class TelegramBotClient : ITelegramBot
         if (!string.IsNullOrWhiteSpace(caption))
         {
             form.Add(new StringContent(caption), "caption");
-            form.Add(new StringContent("HTML"), "parse_mode");
+            if (_useHtml) form.Add(new StringContent("HTML"), "parse_mode");
         }
         var bytes = new ByteArrayContent(file.Bytes);
         bytes.Headers.ContentType = new MediaTypeHeaderValue(file.IsVideo ? (string.IsNullOrWhiteSpace(file.MimeType) ? "video/mp4" : file.MimeType) : "image/jpeg");

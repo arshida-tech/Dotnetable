@@ -8,6 +8,16 @@ namespace Dotnetable.Infrastructure.Social;
 /// </summary>
 public static class SocialCaption
 {
+    public static IReadOnlyList<string> BaleParts(string? body, string? link, int limit, string? hashtags = null)
+    {
+        var url = link?.Trim();
+        if (string.IsNullOrEmpty(url)) return Parts(body, null, limit, hashtags);
+
+        var text = StripTrailingTail(body, url, hashtags);
+        var sentence = $"برای اطلاعات بیشتر اینجا ({url}) کلیک کنید";
+        return Parts(text, sentence.Length <= limit ? sentence : url, limit, hashtags);
+    }
+
     public static string Join(string? body, string? link, string? hashtags = null)
     {
         var text = StripTrailingTail(body, link, hashtags);

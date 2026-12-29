@@ -9,6 +9,24 @@ namespace Dotnetable.Tests.Services;
 public class SocialLinkTests
 {
     [Fact]
+    public void BaleParts_ShowsTheRawAddressOnceBeforeHashtags()
+    {
+        const string url = "https://example.org/l/test?a=1&b=2";
+        SocialCaption.BaleParts($"A & B\n{url}", url, 4096, "#test")
+            .Should().Equal($"A & B\n\nبرای اطلاعات بیشتر اینجا ({url}) کلیک کنید\n\n#test");
+    }
+
+    [Fact]
+    public void BaleParts_KeepsTheLinkSentenceInTheLastMessage()
+    {
+        const string url = "https://example.org/l/test";
+        var parts = SocialCaption.BaleParts(new string('a', 100), url, 80);
+        parts.Should().OnlyContain(part => part.Length <= 80);
+        string.Concat(parts).Should().Be(new string('a', 100) + $"\n\nبرای اطلاعات بیشتر اینجا ({url}) کلیک کنید");
+        parts.Last().Should().Contain($"اینجا ({url})");
+    }
+
+    [Fact]
     public void Join_PutsTheAddressOnTheNextLine()
     {
         SocialCaption.Join("A short note", "https://tvlm.ir/Blog/Post/cafe")

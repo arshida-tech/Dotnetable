@@ -82,9 +82,7 @@ public sealed class BalePublishService
             files.Add(await SocialMediaLoader.LoadAsync(context, _host, websiteId, site, item, ct));
 
         string? messageId = null;
-        var textParts = SocialCaption.Parts(caption, link, SocialPostPlanner.TelegramMessage, tags)
-            .Select(part => SocialCaption.TelegramHtml(part, link))
-            .ToList();
+        var textParts = SocialCaption.BaleParts(caption, link, SocialPostPlanner.TelegramMessage, tags);
         if (files.Count == 0)
         {
             if (textParts.Count == 0) throw new SocialPublishException("Add a caption or at least one file for Bale.");
@@ -93,8 +91,8 @@ public sealed class BalePublishService
         }
         else
         {
-            var full = SocialCaption.TelegramHtml(SocialCaption.Join(caption, link, tags), link);
-            var mediaCaption = full.Length <= SocialPostPlanner.TelegramCaption ? full : null;
+            var mediaCaption = textParts.Count == 1 && textParts[0].Length <= SocialPostPlanner.TelegramCaption
+                ? textParts[0] : null;
             if (mediaCaption is null)
             {
                 foreach (var part in textParts)
